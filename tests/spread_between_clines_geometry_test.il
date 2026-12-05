@@ -1,7 +1,11 @@
 /* Pure geometry tests for spread_between_clines.il. */
 
 unless(isCallable('msv_line_intersection)
-    load("spread_between_clines.il")
+    if(isFile("src/spread_between_clines.il") then
+        load("src/spread_between_clines.il")
+    else
+        load("spread_between_clines.il")
+    )
 )
 
 defun( msv_test_assert (condition message)

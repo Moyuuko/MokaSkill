@@ -7,9 +7,16 @@ __pycache__/
 installer/build/
 tests/*.exe
 
-# Local Allegro smoke-test output
+# Local Allegro smoke-test output and runtime state
 *_smoke_result.txt
 *.log
+*.il.tmp
+install-state.txt
+_paren_check.il
+ta_main.form
+ta_palette.form
+mts_imp_preview_*.bmp
+_moka_ipc/
 
 # Source font is not redistributed; generated SKILL glyph data and BMP assets
 # are already included in the repository.

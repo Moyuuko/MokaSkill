@@ -1,6 +1,6 @@
 #define AppName "Moka Skill"
-#define AppVersion "1.3.1"
-#define AppDisplayVersion "v1.3.1"
+#define AppVersion "1.3.6"
+#define AppDisplayVersion "v1.3.6"
 #define AppPublisher "Moka Skill"
 
 [Setup]
@@ -36,8 +36,8 @@ Name: "chinesesimp"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Files]
-Source: "..\src\moka_loader.il"; DestDir: "{app}"; DestName: "moka_loader.il"; Flags: ignoreversion; Check: UseChineseMenu
-Source: "..\src\moka_loader_en.il"; DestDir: "{app}"; DestName: "moka_loader.il"; Flags: ignoreversion; Check: UseEnglishMenu
+Source: "..\src\moka_loader.il"; DestDir: "{app}"; DestName: "moka_loader.il"; Flags: ignoreversion
+Source: "..\src\moka.env"; DestDir: "{app}"; DestName: "moka.default.env"; Flags: ignoreversion
 Source: "..\src\moka_core.il"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\src\align_tools.il"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\src\spread_between_clines.il"; DestDir: "{app}"; Flags: ignoreversion
@@ -55,6 +55,7 @@ Source: "..\src\allegro_cleanup.il"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\src\pcb-symbols\mooretronics_symbols.il"; DestDir: "{app}\mooretronics-symbols"; Flags: ignoreversion
 Source: "..\src\pcb-symbols\mooretronics_glyphs.il"; DestDir: "{app}\mooretronics-symbols"; Flags: ignoreversion
 Source: "..\src\pcb-symbols\icons\*.bmp"; DestDir: "{app}\mooretronics-symbols\icons"; Flags: ignoreversion
+Source: "..\src\runtime\MokaImageBridge.exe"; DestDir: "{app}\mooretronics-symbols"; Flags: ignoreversion
 Source: "..\src\runtime\MokaStackupBridge.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "build\MokaSkillConfig.exe"; DestDir: "{app}"; Flags: ignoreversion
 
@@ -63,15 +64,23 @@ Name: "{group}\卸载 Moka Skill"; Filename: "{uninstallexe}"; Languages: chines
 Name: "{group}\Uninstall Moka Skill"; Filename: "{uninstallexe}"; Languages: english
 
 [Run]
-Filename: "{app}\MokaSkillConfig.exe"; Parameters: "install ""{app}"" ""{code:GetSpbHome}"""; StatusMsg: "正在配置 Allegro 用户环境..."; Flags: runhidden waituntilterminated; Languages: chinesesimp
-Filename: "{app}\MokaSkillConfig.exe"; Parameters: "install ""{app}"" ""{code:GetSpbHome}"""; StatusMsg: "Configuring the Allegro user environment..."; Flags: runhidden waituntilterminated; Languages: english
+Filename: "{app}\MokaSkillConfig.exe"; Parameters: "install ""{app}"" ""{code:GetSpbHome}"" ""{code:GetMenuLang}"""; StatusMsg: "正在配置 Allegro 用户环境..."; Flags: runhidden waituntilterminated; Languages: chinesesimp
+Filename: "{app}\MokaSkillConfig.exe"; Parameters: "install ""{app}"" ""{code:GetSpbHome}"" ""{code:GetMenuLang}"""; StatusMsg: "Configuring the Allegro user environment..."; Flags: runhidden waituntilterminated; Languages: english
 
 [UninstallRun]
 Filename: "{app}\MokaSkillConfig.exe"; Parameters: "uninstall ""{app}"""; RunOnceId: "MokaSkillConfigCleanup"; Flags: runhidden waituntilterminated
 
 [UninstallDelete]
 Type: files; Name: "{app}\moka.env"
+Type: files; Name: "{app}\moka.default.env"
 Type: files; Name: "{app}\install-state.txt"
+Type: files; Name: "{app}\moka_config.ini"
+Type: files; Name: "{app}\moka_ibom.ini"
+Type: files; Name: "{app}\moka_daily_time.log"
+Type: files; Name: "{app}\mooretronics-symbols\icons\mts_imp_preview_*.bmp"
+Type: filesandordirs; Name: "{app}\mooretronics-symbols\icons\_moka_ipc"
+Type: files; Name: "{app}\mooretronics-symbols\user_symbols.il.tmp"
+Type: dirifempty; Name: "{app}\interactive-bom"
 Type: dirifempty; Name: "{app}\mooretronics-symbols\icons"
 Type: dirifempty; Name: "{app}\mooretronics-symbols"
 Type: dirifempty; Name: "{app}"
@@ -132,14 +141,12 @@ begin
   Result := SpbHomePage.Values[0];
 end;
 
-function UseChineseMenu: Boolean;
+function GetMenuLang(Param: String): String;
 begin
-  Result := MenuLanguagePage.SelectedValueIndex = 0;
-end;
-
-function UseEnglishMenu: Boolean;
-begin
-  Result := not UseChineseMenu;
+  if MenuLanguagePage.SelectedValueIndex = 1 then
+    Result := 'EN'
+  else
+    Result := 'ZH_CN';
 end;
 
 [CustomMessages]

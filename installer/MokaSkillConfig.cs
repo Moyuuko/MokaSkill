@@ -11,8 +11,11 @@ internal static class MokaSkillConfig
     private const string IlBegin = "; >>> Moka Skill managed block >>>";
     private const string IlEnd = "; <<< Moka Skill managed block <<<";
     private const string StateFile = "install-state.txt";
+    private const string DefaultEnvTemplate = "moka.default.env";
+    // Allegro owns and regenerates this region of pcbenv/env; our block must stay above it.
+    private const string UserPreferencesMarker = "User Preferences section";
 
-    private static readonly string[] MokaEnvLines =
+    private static readonly string[] FallbackMokaEnvLines =
     {
         "# Moka Skill shortcuts",
         "alias F11 moka_ta",
@@ -63,9 +66,10 @@ internal static class MokaSkillConfig
     {
         try
         {
-            if (args.Length == 3 && Same(args[0], "install"))
+            if ((args.Length == 3 || args.Length == 4) && Same(args[0], "install"))
             {
-                Install(args[1], args[2]);
+                string menuLang = args.Length == 4 ? args[3] : "ZH_CN";
+                Install(args[1], args[2], menuLang);
                 return 0;
             }
             if (args.Length == 2 && Same(args[0], "uninstall"))
@@ -73,14 +77,15 @@ internal static class MokaSkillConfig
                 Uninstall(args[1]);
                 return 0;
             }
-            if (args.Length == 1 && Same(args[0], "self-test"))
+            if ((args.Length == 1 || args.Length == 2) && Same(args[0], "self-test"))
             {
-                SelfTest();
+                SelfTest(args.Length == 2 ? args[1] : null);
                 return 0;
             }
 
-            Console.Error.WriteLine("Usage: MokaSkillConfig install <install-dir> <SPB_Data-HOME>");
+            Console.Error.WriteLine("Usage: MokaSkillConfig install <install-dir> <SPB_Data-HOME> [ZH_CN|EN]");
             Console.Error.WriteLine("       MokaSkillConfig uninstall <install-dir>");
+            Console.Error.WriteLine("       MokaSkillConfig self-test [source-moka.env]");
             return 2;
         }
         catch (Exception ex)
@@ -90,10 +95,31 @@ internal static class MokaSkillConfig
         }
     }
 
-    private static void Install(string installDir, string homeDir)
+    private static void Install(string installDir, string homeDir, string menuLang)
     {
         installDir = FullPath(installDir);
         homeDir = FullPath(homeDir);
+        string normalizedLang = Same(menuLang, "EN") || Same(menuLang, "english") ? "EN" : "ZH_CN";
+
+        // If reinstalling into a different SPB_Data HOME, clean up the old managed blocks first.
+        string statePath = Path.Combine(installDir, StateFile);
+        if (File.Exists(statePath))
+        {
+            string previousHome = File.ReadAllText(statePath, Encoding.UTF8).Trim();
+            if (previousHome.Length > 0)
+            {
+                try
+                {
+                    string prevFull = FullPath(previousHome);
+                    if (!Same(prevFull, homeDir))
+                    {
+                        RemoveHomeConfiguration(prevFull, installDir);
+                    }
+                }
+                catch { }
+            }
+        }
+
         string pcbenvDir = Path.Combine(homeDir, "pcbenv");
         Directory.CreateDirectory(installDir);
         Directory.CreateDirectory(pcbenvDir);
@@ -101,12 +127,10 @@ internal static class MokaSkillConfig
         EnsureMokaEnv(Path.Combine(installDir, "moka.env"), installDir);
 
         string skillPath = installDir.Replace('\\', '/').Replace("\"", "\\\"");
-        ConfigureFile(
+        ConfigureEnvFile(
             Path.Combine(pcbenvDir, "env"),
-            EnvBegin,
-            EnvEnd,
             new[] { "source \"" + skillPath + "/moka.env\"" },
-            delegate(string line) { return IsLegacyEnvLine(line, installDir); });
+            installDir);
 
         ConfigureFile(
             Path.Combine(pcbenvDir, "allegro.ilinit"),
@@ -115,12 +139,14 @@ internal static class MokaSkillConfig
             new[]
             {
                 "axlSetVariable(\"MOKA_INSTALL_DIR\" \"" + skillPath + "\")",
+                "axlSetVariable(\"MOKA_MENU_LANG\" \"" + normalizedLang + "\")",
                 "setSkillPath(cons(\"" + skillPath + "\" getSkillPath()))",
                 "load(\"moka_loader.il\")"
             },
-            delegate(string line) { return IsLegacyIlinitLine(line, installDir); });
+            delegate(string line) { return IsLegacyIlinitLine(line, installDir); },
+            null);
 
-        File.WriteAllText(Path.Combine(installDir, StateFile), homeDir + Environment.NewLine, new UTF8Encoding(false));
+        File.WriteAllText(statePath, homeDir + Environment.NewLine, new UTF8Encoding(false));
         Console.WriteLine("Configured Moka Skill for " + pcbenvDir);
     }
 
@@ -136,16 +162,33 @@ internal static class MokaSkillConfig
 
         string homeDir = File.ReadAllText(statePath, Encoding.UTF8).Trim();
         if (homeDir.Length == 0) return;
-        string pcbenvDir = Path.Combine(homeDir, "pcbenv");
+        RemoveHomeConfiguration(homeDir, installDir);
 
+        Console.WriteLine("Removed Moka Skill configuration from " + Path.Combine(homeDir, "pcbenv"));
+    }
+
+    private static void RemoveHomeConfiguration(string homeDir, string installDir)
+    {
+        string pcbenvDir = Path.Combine(homeDir, "pcbenv");
         RemoveConfiguration(
             Path.Combine(pcbenvDir, "env"), EnvBegin, EnvEnd,
-            delegate(string line) { return IsLegacyEnvLine(line, installDir); });
+            delegate(string line) { return IsLegacyEnvLine(line, installDir); },
+            true);
         RemoveConfiguration(
             Path.Combine(pcbenvDir, "allegro.ilinit"), IlBegin, IlEnd,
-            delegate(string line) { return IsLegacyIlinitLine(line, installDir); });
+            delegate(string line) { return IsLegacyIlinitLine(line, installDir); },
+            true);
+    }
 
-        Console.WriteLine("Removed Moka Skill configuration from " + pcbenvDir);
+    private static IEnumerable<string> LoadRequiredEnvLines(string installDir)
+    {
+        string templatePath = Path.Combine(installDir, DefaultEnvTemplate);
+        if (File.Exists(templatePath))
+        {
+            List<string> fromTemplate = ReadLines(templatePath);
+            if (fromTemplate.Count > 0) return fromTemplate;
+        }
+        return FallbackMokaEnvLines;
     }
 
     private static void EnsureMokaEnv(string path, string installDir)
@@ -166,39 +209,135 @@ internal static class MokaSkillConfig
         foreach (string line in lines) normalized.Add(Normalize(line));
 
         bool changed = !File.Exists(path) || lines.Count != oldLineCount;
-        foreach (string required in MokaEnvLines)
+        foreach (string required in LoadRequiredEnvLines(installDir))
         {
-            if (required.StartsWith("#", StringComparison.Ordinal) || normalized.Contains(Normalize(required))) continue;
+            string trimmed = required.Trim();
+            if (trimmed.Length == 0 || trimmed.StartsWith("#", StringComparison.Ordinal) || normalized.Contains(Normalize(trimmed)))
+                continue;
             if (lines.Count > 0 && String.IsNullOrWhiteSpace(lines[lines.Count - 1])) lines.RemoveAt(lines.Count - 1);
-            lines.Add(required);
-            normalized.Add(Normalize(required));
+            lines.Add(trimmed);
+            normalized.Add(Normalize(trimmed));
             changed = true;
         }
         if (changed) WriteLines(path, lines, Encoding.ASCII);
     }
 
-    private static void ConfigureFile(
-        string path, string beginMarker, string endMarker, IEnumerable<string> managedLines,
-        Predicate<string> removeLegacy)
+    private static int FindTelenvIndex(List<string> lines)
     {
-        Encoding encoding = DetectEncoding(path);
-        List<string> lines = StripManagedAndLegacy(ReadLines(path), beginMarker, endMarker, removeLegacy);
-        TrimTrailingBlankLines(lines);
-        if (lines.Count > 0) lines.Add(String.Empty);
-        lines.Add(beginMarker);
-        lines.AddRange(managedLines);
-        lines.Add(endMarker);
+        for (int i = 0; i < lines.Count; i++)
+        {
+            string trimmed = lines[i].Trim();
+            if (trimmed.StartsWith("#", StringComparison.Ordinal)) continue;
+            if (Regex.IsMatch(trimmed, "^source\\s+.*TELENV\\b", RegexOptions.IgnoreCase))
+                return i;
+        }
+        return -1;
+    }
+
+    private static void ConfigureEnvFile(string path, IEnumerable<string> managedLines, string installDir)
+    {
+        // Never emit a UTF-8 BOM in pcbenv/env: Allegro's legacy env parser treats BOM bytes
+        // on line 1 as part of the command name and fails to execute `source $TELENV`.
+        Encoding encoding = DetectBomlessEncoding(path);
+        List<string> lines = StripManagedAndLegacy(
+            ReadLines(path), EnvBegin, EnvEnd,
+            delegate(string line) { return IsLegacyEnvLine(line, installDir); });
+
+        // Every user pcbenv/env in Allegro MUST source $TELENV first so system paths
+        // (SMIPATH / allegro_smi_modules.txt, FORM_PATH, MENUPATH) are initialized.
+        // Seed `source $TELENV` when creating a new env file OR repairing one that lacked it.
+        int telenvAt = FindTelenvIndex(lines);
+        if (telenvAt < 0)
+        {
+            lines.Insert(0, "source $TELENV");
+            if (lines.Count > 1 && !String.IsNullOrWhiteSpace(lines[1]))
+                lines.Insert(1, String.Empty);
+            telenvAt = 0;
+        }
+
+        var block = new List<string>();
+        block.Add(EnvBegin);
+        block.AddRange(managedLines);
+        block.Add(EnvEnd);
+
+        // Place our block AFTER `source $TELENV` (so $TELENV defaults do not clobber our
+        // shortcuts) and BEFORE `### User Preferences section` (which Allegro overwrites).
+        int prefsAt = FindInsertIndex(lines, UserPreferencesMarker);
+        if (prefsAt >= 0 && prefsAt > telenvAt)
+        {
+            int insertAt = prefsAt;
+            while (insertAt > telenvAt + 1 && String.IsNullOrWhiteSpace(lines[insertAt - 1]))
+                insertAt--;
+            if (insertAt == telenvAt + 1)
+            {
+                lines.Insert(insertAt, String.Empty);
+                insertAt++;
+            }
+            lines.InsertRange(insertAt, block);
+            lines.Insert(insertAt + block.Count, String.Empty);
+        }
+        else
+        {
+            TrimTrailingBlankLines(lines);
+            if (lines.Count > 0) lines.Add(String.Empty);
+            lines.AddRange(block);
+        }
+
+        CollapseBlankLines(lines);
         WriteLines(path, lines, encoding);
     }
 
+    private static void ConfigureFile(
+        string path, string beginMarker, string endMarker, IEnumerable<string> managedLines,
+        Predicate<string> removeLegacy, string insertBeforeMarker)
+    {
+        Encoding encoding = DetectBomlessEncoding(path);
+        List<string> lines = StripManagedAndLegacy(ReadLines(path), beginMarker, endMarker, removeLegacy);
+        var block = new List<string>();
+        block.Add(beginMarker);
+        block.AddRange(managedLines);
+        block.Add(endMarker);
+
+        int at = insertBeforeMarker == null ? -1 : FindInsertIndex(lines, insertBeforeMarker);
+        if (at >= 0)
+        {
+            // Insert into the user-owned zone that Allegro does not regenerate.
+            while (at > 0 && String.IsNullOrWhiteSpace(lines[at - 1])) at--;
+            lines.InsertRange(at, block);
+            lines.Insert(at + block.Count, String.Empty);
+        }
+        else
+        {
+            TrimTrailingBlankLines(lines);
+            if (lines.Count > 0) lines.Add(String.Empty);
+            lines.AddRange(block);
+        }
+        WriteLines(path, lines, encoding);
+    }
+
+    private static int FindInsertIndex(List<string> lines, string marker)
+    {
+        for (int i = 0; i < lines.Count; i++)
+            if (lines[i].IndexOf(marker, StringComparison.OrdinalIgnoreCase) >= 0) return i;
+        return -1;
+    }
+
     private static void RemoveConfiguration(
-        string path, string beginMarker, string endMarker, Predicate<string> removeLegacy)
+        string path, string beginMarker, string endMarker, Predicate<string> removeLegacy,
+        bool deleteIfEmpty)
     {
         if (!File.Exists(path)) return;
-        Encoding encoding = DetectEncoding(path);
+        Encoding encoding = DetectBomlessEncoding(path);
         List<string> original = ReadLines(path);
         List<string> clean = StripManagedAndLegacy(original, beginMarker, endMarker, removeLegacy);
         TrimTrailingBlankLines(clean);
+        if (clean.Count == 0 && deleteIfEmpty)
+        {
+            // Never leave an empty 0-byte pcbenv/env behind (an empty env without
+            // `source $TELENV` prevents Allegro from initializing allegro_smi_modules.txt).
+            File.Delete(path);
+            return;
+        }
         if (!SameLines(original, clean)) WriteLines(path, clean, encoding);
     }
 
@@ -240,6 +379,7 @@ internal static class MokaSkillConfig
         string value = line.Trim();
         if (value.IndexOf("Moka Skill startup", StringComparison.OrdinalIgnoreCase) >= 0) return true;
         if (value.IndexOf("MOKA_INSTALL_DIR", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+        if (value.IndexOf("MOKA_MENU_LANG", StringComparison.OrdinalIgnoreCase) >= 0) return true;
         if (Regex.IsMatch(value, "load\\(\\\"moka_(?:loader|core)\\.il[e]?\\\"", RegexOptions.IgnoreCase)) return true;
         if (value.IndexOf("setSkillPath", StringComparison.OrdinalIgnoreCase) >= 0 &&
             (value.IndexOf("Moka_Skill", StringComparison.OrdinalIgnoreCase) >= 0 || ContainsPath(value, installDir))) return true;
@@ -258,6 +398,13 @@ internal static class MokaSkillConfig
         return File.Exists(path)
             ? new List<string>(File.ReadAllLines(path, DetectEncoding(path)))
             : new List<string>();
+    }
+
+    private static Encoding DetectBomlessEncoding(string path)
+    {
+        Encoding detected = DetectEncoding(path);
+        if (detected is UTF8Encoding) return new UTF8Encoding(false);
+        return detected;
     }
 
     private static Encoding DetectEncoding(string path)
@@ -318,14 +465,78 @@ internal static class MokaSkillConfig
         return String.Equals(left, right, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static void SelfTest()
+    private static void VerifyEnvSync(string sourceEnvPath)
     {
+        if (String.IsNullOrEmpty(sourceEnvPath)) return;
+        if (!File.Exists(sourceEnvPath))
+            throw new Exception("Source moka.env not found for sync verification: " + sourceEnvPath);
+
+        var fileSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string line in ReadLines(sourceEnvPath))
+        {
+            string t = Normalize(line);
+            if (t.Length > 0 && !t.StartsWith("#", StringComparison.Ordinal)) fileSet.Add(t);
+        }
+        var fallbackSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string line in FallbackMokaEnvLines)
+        {
+            string t = Normalize(line);
+            if (t.Length > 0 && !t.StartsWith("#", StringComparison.Ordinal)) fallbackSet.Add(t);
+        }
+        if (!fileSet.SetEquals(fallbackSet))
+            throw new Exception("src/moka.env and MokaSkillConfig.FallbackMokaEnvLines are out of sync.");
+    }
+
+    private static void SelfTest(string sourceEnvPath)
+    {
+        VerifyEnvSync(sourceEnvPath);
+
         string root = Path.Combine(Path.GetTempPath(), "MokaSkillConfigTest-" + Guid.NewGuid().ToString("N"));
         string app = Path.Combine(root, "Moka Skill");
+        string homeFresh = Path.Combine(root, "SPB_Data_Fresh");
         string home = Path.Combine(root, "SPB_Data");
+        string home2 = Path.Combine(root, "SPB_Data_Moved");
         try
         {
+            // 1. Brand-new SPB_Data where pcbenv/env does not exist at all:
+            //    Setup must seed `source $TELENV` as the first line so Allegro can
+            //    find allegro_smi_modules.txt on startup.
             Directory.CreateDirectory(app);
+            Install(app, homeFresh, "ZH_CN");
+            string freshEnvPath = Path.Combine(homeFresh, "pcbenv", "env");
+            string freshEnv = File.ReadAllText(freshEnvPath);
+            byte[] freshBytes = File.ReadAllBytes(freshEnvPath);
+            if (freshBytes.Length >= 3 && freshBytes[0] == 0xEF && freshBytes[1] == 0xBB && freshBytes[2] == 0xBF)
+                throw new Exception("pcbenv/env must not start with a UTF-8 BOM.");
+            int freshTelenv = freshEnv.IndexOf("source $TELENV", StringComparison.Ordinal);
+            int freshBlock = freshEnv.IndexOf(EnvBegin, StringComparison.Ordinal);
+            if (freshTelenv != 0 || freshBlock <= freshTelenv)
+                throw new Exception("Fresh pcbenv/env must start with `source $TELENV` before the managed block.");
+
+            // 2. Repairing a broken pcbenv/env created by an older installer without `source $TELENV`
+            File.WriteAllText(freshEnvPath,
+                EnvBegin + "\r\nsource \"C:/old/moka.env\"\r\n" + EnvEnd + "\r\n### User Preferences section\r\n",
+                new UTF8Encoding(true));
+            Install(app, homeFresh, "ZH_CN");
+            string repairedEnv = File.ReadAllText(freshEnvPath);
+            byte[] repairedBytes = File.ReadAllBytes(freshEnvPath);
+            if (repairedBytes.Length >= 3 && repairedBytes[0] == 0xEF && repairedBytes[1] == 0xBB && repairedBytes[2] == 0xBF)
+                throw new Exception("Repaired pcbenv/env must strip UTF-8 BOM.");
+            int repTelenv = repairedEnv.IndexOf("source $TELENV", StringComparison.Ordinal);
+            int repBlock = repairedEnv.IndexOf(EnvBegin, StringComparison.Ordinal);
+            int repPrefs = repairedEnv.IndexOf("User Preferences section", StringComparison.Ordinal);
+            if (repTelenv != 0 || repBlock <= repTelenv || repPrefs <= repBlock)
+                throw new Exception("Broken pcbenv/env was not repaired in order: source $TELENV -> managed block -> User Preferences.");
+            Uninstall(app);
+
+            // 3. Uninstalling a legacy broken env (containing ONLY our block) must delete the empty env file
+            //    rather than leaving a 0-byte pcbenv/env that breaks Allegro.
+            File.WriteAllText(freshEnvPath, EnvBegin + "\r\nsource \"C:/old/moka.env\"\r\n" + EnvEnd + "\r\n", Encoding.ASCII);
+            File.WriteAllText(Path.Combine(app, StateFile), homeFresh + "\r\n", new UTF8Encoding(false));
+            Uninstall(app);
+            if (File.Exists(freshEnvPath))
+                throw new Exception("Uninstalling a block-only broken pcbenv/env must remove the empty file.");
+
             Directory.CreateDirectory(Path.Combine(home, "pcbenv"));
             File.WriteAllText(
                 Path.Combine(app, "moka.env"),
@@ -334,13 +545,15 @@ internal static class MokaSkillConfig
                 Encoding.ASCII);
             File.WriteAllText(Path.Combine(home, "pcbenv", "env"), "source $TELENV\r\nset keep = yes\r\n", Encoding.ASCII);
             File.WriteAllText(Path.Combine(home, "pcbenv", "allegro.ilinit"), "; keep me\r\n", Encoding.ASCII);
-            Install(app, home);
-            Install(app, home);
+            Install(app, home, "ZH_CN");
+            Install(app, home, "EN");
 
             string env = File.ReadAllText(Path.Combine(home, "pcbenv", "env"));
             string ilinit = File.ReadAllText(Path.Combine(home, "pcbenv", "allegro.ilinit"));
             string mokaEnv = File.ReadAllText(Path.Combine(app, "moka.env"));
             if (Count(env, EnvBegin) != 1 || Count(ilinit, IlBegin) != 1) throw new Exception("Install is not idempotent.");
+            if (ilinit.IndexOf("MOKA_MENU_LANG\" \"EN\"", StringComparison.Ordinal) < 0)
+                throw new Exception("Menu language setting was not persisted to allegro.ilinit.");
             if (env.IndexOf("set keep = yes", StringComparison.Ordinal) < 0 || ilinit.IndexOf("keep me", StringComparison.Ordinal) < 0)
                 throw new Exception("Existing user configuration was not preserved.");
             if (mokaEnv.IndexOf("funckey D moka_quick_copper", StringComparison.Ordinal) < 0)
@@ -353,12 +566,39 @@ internal static class MokaSkillConfig
             if (mokaEnv.IndexOf("set bitmappath", StringComparison.OrdinalIgnoreCase) >= 0)
                 throw new Exception("Obsolete BITMAPPATH configuration was not removed.");
 
+            // The shortcut source line must sit in the user-owned zone, above the
+            // region Allegro regenerates on a Setup -> User Preferences save.
+            string prefsEnvPath = Path.Combine(home, "pcbenv", "env");
+            File.WriteAllText(prefsEnvPath,
+                "source $TELENV\r\nset keep = yes\r\n" +
+                "### User Preferences section\r\n" +
+                "### This section is computer generated.\r\n" +
+                "set padpath = \"C:/lib\"\r\n", Encoding.ASCII);
+            Install(app, home, "ZH_CN");
+            string guarded = File.ReadAllText(prefsEnvPath);
+            int blockAt = guarded.IndexOf(EnvBegin, StringComparison.Ordinal);
+            int prefsAt = guarded.IndexOf("User Preferences section", StringComparison.Ordinal);
+            if (blockAt < 0 || prefsAt < 0 || blockAt > prefsAt)
+                throw new Exception("Managed block must be inserted before the User Preferences section.");
+            if (guarded.IndexOf("set padpath", StringComparison.Ordinal) < 0 ||
+                guarded.IndexOf("set keep = yes", StringComparison.Ordinal) < 0)
+                throw new Exception("Guarded rewrite dropped existing configuration.");
+
+            // Re-installing to a different SPB_Data directory must clean up the previous one.
+            Directory.CreateDirectory(Path.Combine(home2, "pcbenv"));
+            File.WriteAllText(Path.Combine(home2, "pcbenv", "env"), "set keep2 = yes\r\n", Encoding.ASCII);
+            Install(app, home2, "ZH_CN");
+            string oldEnvAfterMove = File.ReadAllText(prefsEnvPath);
+            if (oldEnvAfterMove.IndexOf(EnvBegin, StringComparison.Ordinal) >= 0)
+                throw new Exception("Changing SPB_Data HOME did not clean up previous pcbenv/env.");
+            if (oldEnvAfterMove.IndexOf("set keep = yes", StringComparison.Ordinal) < 0)
+                throw new Exception("Cleaning previous SPB_Data HOME dropped user configuration.");
+
             Uninstall(app);
-            env = File.ReadAllText(Path.Combine(home, "pcbenv", "env"));
-            ilinit = File.ReadAllText(Path.Combine(home, "pcbenv", "allegro.ilinit"));
-            if (env.IndexOf(EnvBegin, StringComparison.Ordinal) >= 0 || ilinit.IndexOf(IlBegin, StringComparison.Ordinal) >= 0)
+            string env2 = File.ReadAllText(Path.Combine(home2, "pcbenv", "env"));
+            if (env2.IndexOf(EnvBegin, StringComparison.Ordinal) >= 0)
                 throw new Exception("Uninstall left a managed block behind.");
-            if (env.IndexOf("set keep = yes", StringComparison.Ordinal) < 0 || ilinit.IndexOf("keep me", StringComparison.Ordinal) < 0)
+            if (env2.IndexOf("set keep2 = yes", StringComparison.Ordinal) < 0)
                 throw new Exception("Uninstall removed user configuration.");
             Console.WriteLine("Self-test passed.");
         }

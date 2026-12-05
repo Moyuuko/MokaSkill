@@ -1,10 +1,22 @@
 ; ==============================================================================
 ; Script Name: moka_core.il
-; Description: Moka skill v1.3.1 (routing helpers, stackup, impedance and analysis tools)
+; Description: Moka skill v1.3.6 (routing helpers, stackup, impedance and analysis tools)
 ; Modifications: Version 1.0 - Add Anti Etch layer visibility settings
 ; ==============================================================================
 
 defvar(moka_install_dir axlGetVariable("MOKA_INSTALL_DIR") || "D:/Moka_Skill")
+defvar(moka_core_version "1.3.6")
+moka_core_version = if(boundp('MOKA_SKILL_VERSION) && stringp(MOKA_SKILL_VERSION) then MOKA_SKILL_VERSION else "1.3.6")
+
+defun( moka_sync_install_dir ()
+    let((configured)
+        configured = axlGetVariable("MOKA_INSTALL_DIR")
+        when(stringp(configured) && strlen(configured) > 0
+            moka_install_dir = axlOSSlash(configured)
+        )
+        moka_install_dir
+    )
+)
 
 ; Moka Globals
 defvar(moka_layer_table nil)
@@ -21,6 +33,7 @@ defvar(moka_c2_sub "")
 defvar(ta_dbTable nil)
 defvar(ta_lastKeys nil)
 defvar(ta_lastListItems nil)
+defvar(ta_savedNetColors nil)
 defvar(ta_mainFormHandle nil)
 defvar(ta_paletteFormHandle nil)
 defvar(moka_mainFormHandle nil)
@@ -180,7 +193,7 @@ defun( moka_get_color_safe (grp sub)
 
 defun( moka_load_config_ini ()
     let((file port line idx key val layer_data temp_table ln rowData state_count)
-        file = strcat(moka_install_dir "/moka_config.ini")
+        file = strcat(moka_sync_install_dir() "/moka_config.ini")
         if(isFile(file) then
             temp_table = nil
             port = infile(file)
@@ -224,7 +237,7 @@ defun( moka_load_config_ini ()
 
 defun( moka_save_config_ini ()
     let((port file)
-        file = strcat(moka_install_dir "/moka_config.ini")
+        file = strcat(moka_sync_install_dir() "/moka_config.ini")
         port = outfile(file)
         if(port then
             fprintf(port "[CUSTOM_CLASSES]\n")
@@ -692,7 +705,7 @@ defun( moka_create_form_file ()
             if(form_h < 30 then form_h = 30)
             
             fprintf(port "FILE_TYPE=FORM_DEFN VERSION=2\n")
-            fprintf(port "FORM\nFIXED\nPORT 130 %d\nHEADER \"Moka skill v1.3.1 - \262\343\311\350\326\303\"\n" form_h)
+            fprintf(port "FORM\nFIXED\nPORT 130 %d\nHEADER \"Moka skill v%s - \262\343\311\350\326\303\"\n" form_h moka_core_version)
             fprintf(port "POPUP <C1CLASSPOP> \"(None)\" \"\".\n")
             fprintf(port "POPUP <C1SUBPOP> \"(None)\" \"\".\n")
             fprintf(port "POPUP <C2CLASSPOP> \"(None)\" \"\".\n")
@@ -1361,7 +1374,7 @@ defun( moka_refdes_create_form_file ()
         if(port then
             fprintf(port "FILE_TYPE=FORM_DEFN VERSION=2\n")
             fprintf(port "FORM\nFIXED\nPORT 32 32\n")
-            fprintf(port "HEADER \"Moka skill v1.3.1 - \316\273\272\305\271\244\276\337\"\n")
+            fprintf(port "HEADER \"Moka skill v%s - \316\273\272\305\271\244\276\337\"\n" moka_core_version)
             fprintf(port "TILE\n")
             fprintf(port "GROUP \"\317\324\312\276\311\350\326\303\"\nGLOC 1 1\nGSIZE 29 11\nENDGROUP\n")
             fprintf(port "FIELD show_top\nFLOC 2 3\nMENUBUTTON \"\317\324\312\276\266\245\262\343\" 12 3\nENDFIELD\n")
@@ -1516,6 +1529,7 @@ defun( moka_cmd_ui ()
             form = axlFormCreate(gensym() formFile nil 'moka_form_cb t)
             
             if(null(form) then
+                when(isFile(formFile) errset(deleteFile(formFile) nil))
                 ; 无法创建表单文件，Allegro加载失败:
                 axlMsgPut("FATAL ERROR: \316\336\267\250\264\264\275\250\261\355\265\245\316\304\274\376\243\254Allegro\274\323\324\330\312\247\260\334: %s" formFile)
             else
@@ -1553,6 +1567,7 @@ defun( moka_form_cb (form)
             moka_set_custom_class_sub(
                 2 axlFormGetField(form "c2_class") axlFormGetField(form "c2_sub"))
             moka_save_config_ini()
+            moka_mainFormHandle = nil
             axlFormClose(form)
         )
 
@@ -1564,7 +1579,10 @@ defun( moka_form_cb (form)
 
         ("c2_sub" moka_update_custom_subclass_selector(form 2))
         
-        ("btn_close" axlFormClose(form))
+        ("btn_close"
+            moka_mainFormHandle = nil
+            axlFormClose(form)
+        )
         
         ("btn_ta" Run_TraceAnalyzerTool())
 
@@ -1701,7 +1719,7 @@ defun( moka_cmd_get_status ()
         )
 
         todayDate = moka_get_date_string()
-        logFile = strcat(moka_install_dir "/moka_daily_time.log")
+        logFile = strcat(moka_sync_install_dir() "/moka_daily_time.log")
         logFile = buildString(parseString(logFile "\\") "/")
         
         logSeconds = 0
@@ -1749,18 +1767,30 @@ defun( moka_cmd_get_status ()
             )
         )
 
-        axlClearSelSet()
-        axlSetFindFilter(?enabled list("noall" "ratsnests") ?onButtons list("noall" "ratsnests"))
-        axlAddSelectAll()
-        
-        rats_list = axlGetSelSet()
-        rats_count = length(rats_list)
-        
-        axlClearSelSet()
+        let((saved_enabled saved_on)
+            saved_enabled = axlGetFindFilter()
+            saved_on = axlGetFindFilter(t)
+            rats_count = 0
+            unwindProtect(
+                progn(
+                    axlClearSelSet()
+                    axlSetFindFilter(?enabled list("noall" "ratsnests") ?onButtons list("noall" "ratsnests"))
+                    axlAddSelectAll()
+                    rats_list = axlGetSelSet()
+                    rats_count = length(rats_list)
+                )
+                progn(
+                    axlClearSelSet()
+                    when(saved_enabled
+                        errset(axlSetFindFilter(?enabled saved_enabled ?onButtons saved_on) nil)
+                    )
+                )
+            )
+        )
 
         axlMsgPut("-------------------------------------------------")
         ; 设计状态数据:
-        axlMsgPut("Moka Skill v1.3.1 \311\350\274\306\327\264\314\254\312\375\276\335:")
+        axlMsgPut("Moka Skill v%s \311\350\274\306\327\264\314\254\312\375\276\335:" moka_core_version)
         ; 总管脚数
         axlMsgPut("\327\334\271\334\275\305\312\375            : %d" pin_count)
         ; 剩余未连接飞线数
@@ -1770,7 +1800,7 @@ defun( moka_cmd_get_status ()
         axlMsgPut("-------------------------------------------------")
 
         ; PCB 设计状态: 总管脚数: 剩余飞线数: 今日总耗时:
-        axlUIConfirm(sprintf(nil "Moka Skill v1.3.1 PCB \311\350\274\306\327\264\314\254:\n\n> \327\334\271\334\275\305\312\375: %d\n> \312\243\323\340\267\311\317\337\312\375: %d\n> \275\361\310\325\327\334\272\304\312\261: %s" pin_count rats_count time_str))
+        axlUIConfirm(sprintf(nil "Moka Skill v%s PCB \311\350\274\306\327\264\314\254:\n\n> \327\334\271\334\275\305\312\375: %d\n> \312\243\323\340\267\311\317\337\312\375: %d\n> \275\361\310\325\327\334\272\304\312\261: %s" moka_core_version pin_count rats_count time_str))
     )
 )
 
@@ -1781,15 +1811,15 @@ defun( moka_cmd_get_status ()
 
 defun( Create_TA_Main_Form ()
     let((formFile outPort)
-        formFile = "./ta_main.form"
+        formFile = axlTempFile(t)
         outPort = outfile(formFile)
-        
-        fprintf(outPort "FILE_TYPE=FORM_DEFN VERSION=2\n")
-        fprintf(outPort "FORM\n")
-        fprintf(outPort "FIXED\n")
-        fprintf(outPort "PORT 48 30\n") 
-        ; 走线分析器
-        fprintf(outPort "HEADER \"Moka skill v1.3.1 - \327\337\317\337\267\326\316\366\306\367\"\n")
+        when(outPort
+            fprintf(outPort "FILE_TYPE=FORM_DEFN VERSION=2\n")
+            fprintf(outPort "FORM\n")
+            fprintf(outPort "FIXED\n")
+            fprintf(outPort "PORT 48 30\n") 
+            ; 走线分析器
+            fprintf(outPort "HEADER \"Moka skill v%s - \327\337\317\337\267\326\316\366\306\367\"\n" moka_core_version)
         fprintf(outPort "TILE\n")
     
         ; 控制面板
@@ -1849,22 +1879,23 @@ defun( Create_TA_Main_Form ()
         fprintf(outPort "ENDTILE\n")
         fprintf(outPort "ENDFORM\n")
         close(outPort)
+        )
        
-        formFile
+        if(outPort then formFile else nil)
     )
 )
 
 defun( Create_TA_Palette_Form ()
     let((formFile outPort row col x y)
-        formFile = "./ta_palette.form"
+        formFile = axlTempFile(t)
         outPort = outfile(formFile)
-        
-        fprintf(outPort "FILE_TYPE=FORM_DEFN VERSION=2\n")
-        fprintf(outPort "FORM\n")
-        fprintf(outPort "FIXED\n")
-        fprintf(outPort "PORT 70 20\n") 
-        ; 调色板
-        fprintf(outPort "HEADER \"Moka skill v1.3.1 - \265\367\311\253\260\345\"\n")
+        when(outPort
+            fprintf(outPort "FILE_TYPE=FORM_DEFN VERSION=2\n")
+            fprintf(outPort "FORM\n")
+            fprintf(outPort "FIXED\n")
+            fprintf(outPort "PORT 70 20\n") 
+            ; 调色板
+            fprintf(outPort "HEADER \"Moka skill v%s - \265\367\311\253\260\345\"\n" moka_core_version)
   
         fprintf(outPort "TILE\n")
         
@@ -1885,76 +1916,87 @@ defun( Create_TA_Palette_Form ()
         fprintf(outPort "ENDTILE\n")
         fprintf(outPort "ENDFORM\n")
         close(outPort)
+        )
         
-        formFile
+        if(outPort then formFile else nil)
+    )
+)
+
+defun( TA_Restore_Saved_Net_Colors ()
+    let((net saved_c)
+        foreach(entry ta_savedNetColors
+            net = car(entry)
+            saved_c = cadr(entry)
+            when(net && numberp(saved_c)
+                if(saved_c >= 0 then
+                    errset(axlCustomColorObject(net saved_c) nil)
+                else
+                    errset(axlClearObjectCustomColor(net) nil)
+                )
+            )
+        )
+        ta_savedNetColors = nil
     )
 )
 
 defun( TA_Process_Net_Segments (target_net target_w target_layer action c_idx)
-    let((nets netName w layerName tolerance minX minY maxX maxY matchedCount resultBox)
+    let((nets prevColor netMatched w layerName tolerance minX minY maxX maxY matchedCount resultBox)
         tolerance = 0.001
         minX = 9999999.0 minY = 9999999.0 maxX = -9999999.0 maxY = -9999999.0
         matchedCount = 0
 
         if(target_net == "DUMMY_NET" then
             nets = setof(n axlDBGetDesign()->nets n->name == nil || n->name == "")
- 
         else
             nets = list(axlDBFindByName('net target_net))
         )
 
         foreach(net nets
             if(net then
+                netMatched = 0
                 foreach(branch net->branches
                     foreach(child branch->children
-          
-                      if(child->objType == "path" then
+                        if(child->objType == "path" then
                             foreach(seg child->segments
                                 layerName = seg->layer
-                    
                                 if(rexMatchp("^ETCH/" layerName) then
                                     layerName = substring(layerName 6)
                                     w = seg->width
-         
                                     if(w && numberp(w) && abs(w - target_w) < tolerance && layerName == target_layer then
-                        
                                         if(action == "highlight" then
-                                         
-                                            if(c_idx && c_idx > 0 then
-                                                errset(axlCustomColorObject(net c_idx) nil)
-                                          
-                                            else
+                                            unless(c_idx && numberp(c_idx) && c_idx > 0
                                                 errset(axlHighlightObject(seg) nil)
                                             )
-     
-                                        else 
-                                            if(action == "dehighlight" then
-                 
-                                                errset(axlClearObjectCustomColor(net) nil)
+                                        else
+                                            when(action == "dehighlight"
                                                 errset(axlDehighlightObject(seg) nil)
-                   
                                             )
                                         )
-                                   
+                                        netMatched++
                                         matchedCount++
                                         if(seg->bBox then
-              
                                             if(caar(seg->bBox) < minX then minX = caar(seg->bBox))
                                             if(cadar(seg->bBox) < minY then minY = cadar(seg->bBox))
-              
                                             if(caadr(seg->bBox) > maxX then maxX = caadr(seg->bBox))
                                             if(cadadr(seg->bBox) > maxY then maxY = cadadr(seg->bBox))
-              
                                         )
                                     )
                                 )
-      
                             )
                         )
                     )
                 )
+                /* Apply temporary net color at most once per net, preserving user's prior Color192 state. */
+                when(action == "highlight" && netMatched > 0 && c_idx && numberp(c_idx) && c_idx > 0
+                    unless(assoc(net ta_savedNetColors)
+                        prevColor = errset(axlIsCustomColored(net) nil)
+                        ta_savedNetColors = cons(
+                            list(net if(prevColor && numberp(car(prevColor)) then car(prevColor) else -1))
+                            ta_savedNetColors)
+                    )
+                    errset(axlCustomColorObject(net c_idx) nil)
+                )
             )
-      
         )
 
         if(minX != 9999999.0 then resultBox = list(minX minY maxX maxY) else resultBox = nil)
@@ -1970,9 +2012,9 @@ defun( TA_Clear_All ()
                 if(crit then TA_Process_Net_Segments(nth(1 crit) nth(0 crit) nth(2 crit) "dehighlight" nil))
             )
         )
-  
         ta_lastKeys = nil
     )
+    TA_Restore_Saved_Net_Colors()
 )
 
 defun( TA_Zoom_To_Keys (keys)
@@ -2036,6 +2078,7 @@ defun( TA_Handle_Selection (doZoom)
 
 defun( TA_Scan_Visible_Traces (formHandle)
     let((w netName layerName key listItems)
+        TA_Clear_All()
         ta_dbTable = makeTable(symbolToString(gensym()) nil)
         ta_lastKeys = nil
         listItems = nil
@@ -2097,13 +2140,14 @@ defun( TA_Scan_Visible_Traces (formHandle)
 defun( Run_TA_Palette_Drawer ()
     let((pFormFile)
         pFormFile = Create_TA_Palette_Form()
-        ta_paletteFormHandle = axlFormCreate((gensym) pFormFile '(e "outer") 'TA_Palette_Callback t)
-     
-        if(ta_paletteFormHandle then
-            for(i 1 96 errset(axlFormSetField(ta_paletteFormHandle sprintf(nil "box_%d" i) i) nil))
-            axlFormDisplay(ta_paletteFormHandle)
+        when(pFormFile
+            ta_paletteFormHandle = axlFormCreate((gensym) pFormFile '(e "outer") 'TA_Palette_Callback t)
+            if(ta_paletteFormHandle then
+                for(i 1 96 errset(axlFormSetField(ta_paletteFormHandle sprintf(nil "box_%d" i) i) nil))
+                axlFormDisplay(ta_paletteFormHandle)
+            )
+            when(isFile(pFormFile) errset(axlTempFileRemove(pFormFile) nil))
         )
-        if(isFile(pFormFile) then deleteFile(pFormFile))
     )
 )
 
@@ -2190,19 +2234,18 @@ defun( Run_TraceAnalyzerTool ()
         else
         
         formFile = Create_TA_Main_Form()
-        ta_mainFormHandle = axlFormCreate( (gensym) formFile '(e "outer") 'TA_Main_Callback t)
-        
-        if(ta_mainFormHandle then
-        
-            axlFormSetField(ta_mainFormHandle "current_color" 0)
-            axlFormDisplay(ta_mainFormHandle)
-            TA_Scan_Visible_Traces(ta_mainFormHandle)
-        else
-            ; 错误: 无法创建分析器主界面。
-            axlMsgPut("\264\355\316\363: \316\336\267\250\264\264\275\250\267\326\316\366\306\367\326\367\275\347\303\346\241\243")
+        when(formFile
+            ta_mainFormHandle = axlFormCreate( (gensym) formFile '(e "outer") 'TA_Main_Callback t)
+            if(ta_mainFormHandle then
+                axlFormSetField(ta_mainFormHandle "current_color" 0)
+                axlFormDisplay(ta_mainFormHandle)
+                TA_Scan_Visible_Traces(ta_mainFormHandle)
+            else
+                ; 错误: 无法创建分析器主界面。
+                axlMsgPut("\264\355\316\363: \316\336\267\250\264\264\275\250\267\326\316\366\306\367\326\367\275\347\303\346\241\243")
+            )
+            when(isFile(formFile) errset(axlTempFileRemove(formFile) nil))
         )
-        
-            if(isFile(formFile) then deleteFile(formFile))
         )
     )
 )

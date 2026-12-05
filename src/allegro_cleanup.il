@@ -3,20 +3,78 @@
 ; Deletes only files ending in .log or ,<number> under the active project directory.
 ; ============================================================================
 
-defvar(allegro_cleanup_version "0.2.0")
-defvar(allegro_cleanup_excluded_dirs list(".git" ".svn" ".hg" "node_modules" "gerber" "output_files"))
+defvar(allegro_cleanup_version "1.3.6")
+allegro_cleanup_version = if(boundp('MOKA_SKILL_VERSION) && stringp(MOKA_SKILL_VERSION) then MOKA_SKILL_VERSION else "1.3.6")
+defvar(allegro_cleanup_excluded_dirs list(".git" ".svn" ".hg" "node_modules" "gerber" "output_files" "ibom"))
+defvar(allegro_cleanup_max_depth 8)
+
+defun( allegro_cleanup_trim_slash (path)
+    let((norm len)
+        norm = if(stringp(path) then axlOSSlash(path) else "")
+        len = strlen(norm)
+        while(len > 1 && equal(substring(norm len 1) "/") && !equal(substring(norm len - 1 2) ":/")
+            norm = substring(norm 1 len - 1)
+            len = strlen(norm)
+        )
+        norm
+    )
+)
+
+defun( allegro_cleanup_drawing_dir ()
+    let((res dname parts dir)
+        dir = ""
+        when(isCallable('axlGetDrawingName)
+            res = errset(axlGetDrawingName() nil)
+            dname = if(res && stringp(car(res)) then axlOSSlash(car(res)) else "")
+            when(strlen(dname) > 0 && index(dname "/")
+                parts = parseString(dname "/")
+                when(length(parts) > 1
+                    dir = buildString(reverse(cdr(reverse(parts))) "/")
+                    when(equal(substring(dname 1 1) "/")
+                        dir = strcat("/" dir)
+                    )
+                )
+            )
+        )
+        if(strlen(dir) > 0 && isDir(dir) then allegro_cleanup_trim_slash(dir) else "")
+    )
+)
 
 defun( allegro_cleanup_project_root ()
-    let((value root)
-        root = ""
-        value = errset(axlGetVariable("designPath") nil)
-        when(value && stringp(car(value))
-            root = car(value)
+    let((root value cand)
+        root = allegro_cleanup_drawing_dir()
+        when(strlen(root) == 0
+            value = errset(axlGetVariable("designPath") nil)
+            cand = if(value && stringp(car(value)) then car(value) else "")
+            /* Only accept designPath when it is a single concrete directory, not a search list. */
+            when(strlen(cand) > 0 && !index(cand ";") && !equal(cand ".") && isDir(cand)
+                root = allegro_cleanup_trim_slash(cand)
+            )
         )
-        when(strlen(root) == 0 || isFile(root)
-            root = getWorkingDir()
+        when(strlen(root) == 0
+            cand = getWorkingDir()
+            when(stringp(cand) && strlen(cand) > 0 && isDir(cand)
+                root = allegro_cleanup_trim_slash(cand)
+            )
         )
-        if(stringp(root) then axlOSSlash(root) else "")
+        root
+    )
+)
+
+defun( allegro_cleanup_unsafe_root_p (root)
+    let((lower home userprof sysroot sys_prefix)
+        lower = lowerCase(allegro_cleanup_trim_slash(root))
+        home = lowerCase(allegro_cleanup_trim_slash(axlGetVariable("HOME") || ""))
+        userprof = lowerCase(allegro_cleanup_trim_slash(getShellEnvVar("USERPROFILE") || ""))
+        sysroot = lowerCase(allegro_cleanup_trim_slash(getShellEnvVar("SystemRoot") || "c:/windows"))
+        sys_prefix = strcat(sysroot "/")
+        strlen(lower) == 0 ||
+        equal(lower "/") ||
+        rexMatchp("^[a-z]:$" lower) ||
+        rexMatchp("^[a-z]:/$" lower) ||
+        (strlen(home) > 0 && equal(lower home)) ||
+        (strlen(userprof) > 0 && equal(lower userprof)) ||
+        (strlen(sysroot) > 0 && (equal(lower sysroot) || strncmp(lower sys_prefix strlen(sys_prefix)) == 0))
     )
 )
 
@@ -27,27 +85,33 @@ defun( allegro_cleanup_candidate_p (name)
     )
 )
 
-defun( allegro_cleanup_collect (directory)
-    let((entries result full_name entry)
-        result = nil
-        entries = errset(getDirFiles(directory) nil)
-        when(entries
-            foreach(entry car(entries)
-                when(stringp(entry) && entry != "." && entry != ".."
-                    full_name = strcat(directory "/" entry)
-                    if(isDir(full_name) then
-                        unless(member(lowerCase(entry) allegro_cleanup_excluded_dirs)
-                            result = append(result allegro_cleanup_collect(full_name))
+defun( allegro_cleanup_collect_into (directory acc depth)
+    let((entries full_name entry)
+        when(depth <= allegro_cleanup_max_depth
+            entries = errset(getDirFiles(directory) nil)
+            when(entries
+                foreach(entry car(entries)
+                    when(stringp(entry) && entry != "." && entry != ".."
+                        full_name = strcat(directory "/" entry)
+                        if(isDir(full_name) then
+                            unless(member(lowerCase(entry) allegro_cleanup_excluded_dirs)
+                                acc = allegro_cleanup_collect_into(full_name acc depth + 1)
+                            )
+                        else
+                            when(isFile(full_name) && allegro_cleanup_candidate_p(entry)
+                                acc = cons(full_name acc)
+                            )
                         )
-                    else when(isFile(full_name) && allegro_cleanup_candidate_p(entry)
-                        result = cons(full_name result)
-                    )
                     )
                 )
             )
         )
-        result
+        acc
     )
+)
+
+defun( allegro_cleanup_collect (directory)
+    allegro_cleanup_collect_into(directory nil 0)
 )
 
 defun( allegro_cleanup_cmd ()
@@ -55,6 +119,8 @@ defun( allegro_cleanup_cmd ()
         root = allegro_cleanup_project_root()
         if(strlen(root) == 0 then
             axlMsgPut("Moka skill - Clean Project Logs: project directory is unavailable.")
+        else if(allegro_cleanup_unsafe_root_p(root) then
+            axlMsgPut(sprintf(nil "Moka skill - Clean Project Logs: refused to scan broad root directory (%s). Open a .brd project first." root))
         else
             candidates = allegro_cleanup_collect(root)
             if(length(candidates) == 0 then
@@ -85,6 +151,7 @@ defun( allegro_cleanup_cmd ()
                     axlMsgPut("Moka skill - Clean Project Logs: cancelled.")
                 )
             )
+        )
         )
     )
 )
