@@ -19,6 +19,7 @@ internal static partial class MokaStackupBridge
         if(units=="microns") units="micron";
         var all=LayerElements(xml);
         var copper=all.Where(x=>LayerType(x)=="CONDUCTOR" || LayerType(x)=="PLANE").ToList();
+        if(copper.Count<2) throw new InvalidDataException("TCF 至少需要两层铜，未写入叠层。");
         int first=all.IndexOf(copper.First()),last=all.IndexOf(copper.Last());
         var src=all.GetRange(first,last-first+1);
         var baseline=live.Tables[1].Rows;
@@ -26,7 +27,7 @@ internal static partial class MokaStackupBridge
         foreach(DataRow row in rows)
             if(row.ItemArray.Take(6).Any(v=>!FabData.Printable(v.ToString())))
                 throw new Exception("Use English ASCII text in the stackup before importing.");
-        if(src.Count!=baseline.Count || copper.Count<2 || rows.Count<3 ||
+        if(src.Count!=baseline.Count || rows.Count<3 ||
             !FabData.Baseline(doc).SequenceEqual(FabData.Baseline(live)))
             throw new Exception("叠层结构不匹配，请重新读取。");
         int group=-1, count=0;
@@ -269,7 +270,7 @@ internal static class FabData
                     s.Add(r,1,8);
                 }
             }
-            if(s.Rows.Count==0) throw new Exception("请勾选阻抗行，或取消输出阻抗要求。");
+            if(s.Heads.Count==0) throw new InvalidDataException("请勾选阻抗行，或取消输出阻抗要求。");
         }
         if(sheets.Count==0) throw new Exception("请选择输出内容。");
         foreach(var sheet in sheets) CheckSheet(sheet);

@@ -1,6 +1,6 @@
 #define AppName "Moka Skill"
-#define AppVersion "1.3.6.1"
-#define AppDisplayVersion "v1.3.6.1"
+#define AppVersion "1.3.6"
+#define AppDisplayVersion "v1.3.6"
 #define AppPublisher "Moka Skill"
 
 [Setup]
@@ -47,6 +47,10 @@ Source: "..\src\moka_copper_corner.il"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\src\stackup_impedance.il"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\src\moka_fabrication.il"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\src\moka_cn_text.il"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\src\moka_notes.form"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\src\moka_stack.form"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\src\moka_rules.form"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\src\moka_mark.form"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\src\moka_interactive_bom.il"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\src\interactive-bom\exportJson.il"; DestDir: "{app}\interactive-bom"; Flags: ignoreversion
 Source: "..\src\interactive-bom\jsonDecode.il"; DestDir: "{app}\interactive-bom"; Flags: ignoreversion

@@ -1,6 +1,6 @@
 using System;
 using System.IO;
-using System.Windows.Forms;
+
 using System.Data;
 using System.Linq;
 using System.Globalization;
@@ -11,11 +11,25 @@ class FabSmoke {
     [STAThread] static int Main(string[] args) {
         try {
             System.Threading.Thread.CurrentThread.CurrentCulture=CultureInfo.InvariantCulture;
-            Application.EnableVisualStyles();
+
             var d=MokaStackupBridge.ReadFab(args[0]+".tcf","Demo");
             var layers=d.Tables[1];var rules=d.Tables[2];
             Check(layers.Rows.Count>=3 && layers.Rows[0][1].ToString()=="TOP" && layers.Rows[layers.Rows.Count-1][1].ToString()=="BOTTOM","stack order");
             Console.WriteLine("stack rows: "+layers.Rows.Count+", physical rows: "+rules.Rows.Count+", top (mm): "+layers.Rows[0][4]);
+            bool emptyRejected=false;
+            try{FabData.Sheets(d,4);}catch(InvalidDataException){emptyRejected=true;}
+            Check(emptyRejected,"reject empty impedance selection before output");
+            var noCu=args[0]+".nocu.tcf";
+            var noOut=noCu+".out";
+            var xml=new System.Xml.XmlDocument();
+            xml.Load(args[0]+".tcf");
+            foreach(System.Xml.XmlAttribute a in xml.SelectNodes("//@*"))
+                if(new[]{"CONDUCTOR","PLANE"}.Contains(a.Value.ToUpperInvariant())) a.Value="DIELECTRIC";
+            xml.Save(noCu);
+            bool rejectedCu=false;
+            try{MokaStackupBridge.PatchDielectrics(noCu,noOut,d,d);}
+            catch(InvalidDataException e){rejectedCu=e.Message.Contains("TCF");}
+            Check(rejectedCu && !File.Exists(noOut),"reject no copper before patching");
             var live=d.Copy();
             var edit=live.Copy();
             var stack=edit.Tables[1];
@@ -62,16 +76,6 @@ class FabSmoke {
             bool rejected=false;
             try{FabData.Sheets(rules.DataSet,4);}catch{rejected=true;}
             Check(rejected,"reject missing differential gap");
-            using(var f=new MokaFab(args[0],args[0]+".brd",2)){
-                f.CreateControl();
-                var tabs=f.Controls.OfType<TabControl>().Single();
-                Check(tabs.TabPages.Count==3 && tabs.SelectedIndex==1,"standalone stack tab");
-                foreach(TabPage p in tabs.TabPages) {
-                    tabs.SelectedTab=p;
-                    var grid=p.Controls.OfType<DataGridView>().Single();
-                    Check(grid.Columns.Count==d.Tables[tabs.SelectedIndex].Columns.Count,"grid "+tabs.SelectedIndex);
-                }
-            }
             return 0;
         }catch(Exception e){Console.Error.WriteLine(e);return 1;}
     }

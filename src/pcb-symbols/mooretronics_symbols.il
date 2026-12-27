@@ -1,5 +1,5 @@
 /*
- * Moka skill - PCB symbol placement v1.3.6.1
+ * Moka skill - PCB symbol placement v1.3.6
  *
  * Places PCB marking glyphs generated from Mooretronics.ttf as ordinary
  * filled Allegro geometry.  Commands:
@@ -7,8 +7,8 @@
  *   moka_symbols_place - place the symbol using the current panel settings
  */
 
-defvar(_mts_version "1.3.6.1")
-_mts_version = if(boundp('MOKA_SKILL_VERSION) && stringp(MOKA_SKILL_VERSION) then MOKA_SKILL_VERSION else "1.3.6.1")
+defvar(_mts_version "1.3.6")
+_mts_version = if(boundp('MOKA_SKILL_VERSION) && stringp(MOKA_SKILL_VERSION) then MOKA_SKILL_VERSION else "1.3.6")
 defvar(_mts_install_dir "")
 defvar(_mts_form nil)
 defvar(_mts_symbol "p")

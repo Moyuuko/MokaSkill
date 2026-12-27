@@ -1,6 +1,6 @@
 ; Convert only numeric paths. No text data is evaluated as SKILL.
 defvar(_mcn_helper nil)
-defvar(_mcn_busy nil)
+defvar(_mcn_version "1.3.6")
 defun(mcn_read (port factor)
     let((line words layer w h parts ring tag)
         while(gets(line port)
@@ -75,31 +75,94 @@ defun(mcn_place (data)
         when(point mcn_draw(data point))
     )
 )
-defun(mcn_run (exe path)
-    let((port factor data)
-        factor=mfab_units_per_mm()
-        unless(factor error("Unknown design units\n"))
-        unless(isFile(exe) error("Missing MokaMark.exe\n"))
-        when(mfab_run(exe "place" path)
-            port=infile(path)
-            unless(port error("Missing text data\n"))
-            data=unwindProtect(mcn_read(port factor) close(port))
-            mcn_place(data))
-    )
-)
+defvar(mcnForm nil)
+defvar(mcnBoard nil)
+defvar(mcnExe nil)
+defvar(mcnBase nil)
+defvar(mcnPreview nil)
+defvar(mcnPending nil)
+defun(mcnClean (base)
+ when(base
+  foreach(s '("" ".in" ".bmp" ".err")
+   when(isFile(strcat(base s)) errset(axlTempFileRemove(strcat(base s)) nil)))))
+defun(mcnClose ()
+ let((f)
+  f=mcnForm mcnForm=nil
+  when(f errset(axlFormClose(f) nil))
+  mcnClean(mcnPreview) mcnClean(mcnBase)
+  mcnPreview=nil mcnBase=nil mcnBoard=nil mcnPending=nil))
+defun(mcnWrite (f base)
+ let((p)
+  p=mnSafeOut(strcat(base ".in"))
+  unwindProtect(progn(
+   foreach(k '("input" "face" "layer" "angle" "height")
+    fprintf(p "%s\n" axlFormGetField(f k)))
+   foreach(k '("bold" "mirror") fprintf(p "%d\n" if(axlFormGetField(f k) then 1 else 0))))
+   close(p))))
+defun(mcnCB (f)
+ let((op base)
+  op=f->curField
+  cond(
+   (f!=mcnForm nil)
+   (f->doneState!=0 || op=="cancel" mcnClose())
+   (mcnPending nil)
+   (op=="layer" axlFormSetField(f "mirror" if(rexMatchp("_BOTTOM$" axlFormGetField(f "layer")) then t else nil)))
+   (op=="preview"
+    base=mnSafeTemp()
+    unwindProtect(progn(
+     mcnWrite(f base)
+     when(mfab_run(mcnExe "preview" base)
+      axlFormSetField(f "previewBmp" strcat(base ".bmp"))
+      mcnClean(mcnPreview)
+      mcnPreview=base base=nil))
+     mcnClean(base)))
+   (op=="native"
+    if(mcnBoard!=mfab_normalize_board() then axlUIConfirm("Return to the original board.")
+     else
+      mcnWrite(f mcnBase)
+      mcnPending=t
+      unless(axlShellPost("moka_mark_dispatch") mcnPending=nil)))
+  )))
+defun(mcnDispatch ()
+ let((p data factor)
+  when(mcnPending && mcnBase
+   unwindProtect(
+    when(mcnBoard==mfab_normalize_board() && mfab_run(mcnExe "place" mcnBase)
+     factor=mfab_units_per_mm()
+     unless(factor error("Unknown board units\n"))
+     p=infile(mcnBase)
+     unless(p error("Missing glyph plan\n"))
+     data=unwindProtect(mcn_read(p factor) close(p))
+     mcnClose()
+     mcn_place(data))
+    mcnPending=nil))))
 defun(mcn_open ()
-    let((exe base path)
-        unless(_mcn_busy
-            exe=if(_mcn_helper then _mcn_helper else strcat(axlOSSlash(axlGetVariable("MOKA_INSTALL_DIR")) "/MokaMark.exe"))
-            base=axlTempFile(t)
-            path=strcat(base ".mark")
-            _mcn_busy=t
-            unwindProtect(
-                unless(errset(mcn_run(exe path) t) axlUIConfirm("Moka: text placement failed. Check the command window."))
-                progn(_mcn_busy=nil
-                    foreach(tmp list(base path) when(isFile(tmp) errset(axlTempFileRemove(tmp) nil)))))
-        )
-    )
-)
+ let((dir f)
+  unless(mcnForm
+   dir=axlGetVariable("MOKA_INSTALL_DIR")
+   mcnExe=_mcn_helper
+   when(stringp(dir) && strlen(dir)>0
+    dir=axlOSSlash(dir)
+    unless(mcnExe mcnExe=strcat(dir "/MokaMark.exe")))
+   cond(
+    (!isCallable('mfab_units_per_mm) || !isCallable('mfab_run) || !isCallable('mfab_normalize_board) ||
+     !isCallable('mnSafeOut) || !isCallable('mnSafeTemp)
+      axlUIConfirm("Load moka_fabrication.il before Chinese text."))
+    (!stringp(dir) || !stringp(mcnExe) || !isFile(mcnExe)
+      axlUIConfirm("Check MOKA_INSTALL_DIR and MokaMark.exe."))
+    (t
+     mcnBoard=mfab_normalize_board()
+     mcnBase=mnSafeTemp()
+     unless(errset(progn(
+      f=axlFormCreate(gensym() strcat(dir "/moka_mark.form") nil 'mcnCB t)
+      unless(f error("Missing mark form\n"))
+      mcnForm=f
+      axlFormSetField(f "face" "Microsoft YaHei")
+      axlFormSetField(f "height" "1.5")
+      axlFormSetField(f "layer" "SILKSCREEN_TOP")
+      axlFormSetField(f "angle" "0")
+      axlFormDisplay(f)) t)
+       mcnClose() axlUIConfirm("Cannot open mark form.")))))))
 when(isCallable('axlCmdRegister)
-    axlCmdRegister("moka_cn_text" 'mcn_open ?cmdType "interactive"))
+ axlCmdRegister("moka_cn_text" 'mcn_open ?cmdType "general")
+ axlCmdRegister("moka_mark_dispatch" 'mcnDispatch ?cmdType "interactive"))
