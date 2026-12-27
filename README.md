@@ -1,20 +1,19 @@
 # Moka Skill v1.3.6.1
 
-[下载 Inno Setup 7 安装版](https://github.com/IMFatCatFat/MokaSkill/raw/refs/heads/release/1.3.6.1/dist/MokaSkill_Setup_v1.3.6.1_Inno.exe)，通过 Windows 已安装的应用卸载。两种安装程序任选一个，切换前先备份 pcbenv、用户标识和自定义设置并卸载旧版。
+**[下载 Moka Skill v1.3.6.1 安装包（Windows EXE）](https://github.com/IMFatCatFat/MokaSkill/raw/refs/heads/release/1.3.6.1/dist/MokaSkill_Setup_v1.3.6.1.exe)**
 
-### 备用单文件版
+关闭 Allegro，运行安装包，选择包含 `pcbenv` 的用户目录（通常为 `SPB_Data`），完成后重新打开 Allegro。升级前请备份 `pcbenv` 和自定义标识。
 
-[下载 MokaSkill_Setup_v1.3.6.1.exe](https://github.com/IMFatCatFat/MokaSkill/raw/refs/heads/release/1.3.6.1/dist/MokaSkill_Setup_v1.3.6.1.exe)
+安装包未签名。Windows 7 SP1 需安装 .NET Framework 4.6.2 或更高的兼容版本。尚未在 Windows 7、Allegro 16.6 和 17.2 上实机验证。
 
-关闭 Allegro，运行安装程序，选择实际的 Allegro HOME（通常为含 pcbenv 的 SPB_Data）。完成后重启 Allegro。再次运行同一 EXE 可以修复或卸载此版。已有旧版时建议先备份 pcbenv 和自定义标识。安装包未签名，Windows 7 SP1 需要 .NET Framework 4.6.2 或更高兼容版本。未在 Win7、16.6 和 17.2 实机验证。
+## 本版新增功能
 
 - 制板说明和英文叠层表使用原生 Text，支持介质编辑、三表放置和 Excel 导出。物理写回请使用 BRD 副本。详情见 [制板说明](docs/fabrication.md)。
 - PCB 标识新增中文字符，可选字体、字高、旋转和镜像，生成带字孔的 Shape。
-- 单文件版构建使用 Windows PowerShell 执行 installer/Build-Installer.ps1 -SingleFile，需要 Python 3.9+。原 Inno Setup 构建方式仍保留。
 
 ## 原版说明
 
-v1.3.6 修复 Allegro 17.4+ 高分屏 2x 图标分支未触发、`MokaImageBridge` 多层嵌套/细框轮廓层级错位与 SVG 圆角矩形丢失、走线分析器误清用户网络颜色、`moka_info` 覆盖 Find 过滤器等问题；优化高点数轮廓自交检测至 $O(N)$ 与流式安全持久化，为「导入图片」支持自定义标识名称与自动取文件名，并将 C# 运行时桥接编译、自检与版本校验纳入 `Build-Installer.ps1` 全链路打包。v1.3.5 修复导入图形的放置/保存/删除报错与压缩 SVG 导入；v1.3.3 为 PCB 标识放置新增 **导入图片** 功能（PNG/JPG/BMP/GIF/TIFF/SVG 矢量化与持久化）。安装包和更新说明见 [GitHub Releases](https://github.com/Moyuuko/MokaSkill/releases/tag/v1.3.6)。
+v1.3.6 修复 Allegro 17.4+ 高分屏 2x 图标分支未触发、`MokaImageBridge` 多层嵌套/细框轮廓层级错位与 SVG 圆角矩形丢失、走线分析器误清用户网络颜色、`moka_info` 覆盖 Find 过滤器等问题；优化高点数轮廓自交检测至 $O(N)$ 与流式安全持久化，为「导入图片」支持自定义标识名称与自动取文件名，并将 C# 运行时桥接编译、自检与版本校验纳入 `Build-Installer.ps1` 全链路打包。v1.3.5 修复导入图形的放置/保存/删除报错与压缩 SVG 导入；v1.3.3 为 PCB 标识放置新增 **导入图片** 功能（PNG/JPG/BMP/GIF/TIFF/SVG 矢量化与持久化）。
 
 v1.1 已测试通过。Anti-Pad 的“放置层”新增 `All`，在 `ROUTE KEEPOUT/ALL` 创建全层生效的图形；读取 Via/Pin 轮廓时使用开始选择时的活动 ETCH 层，若无活动 ETCH 层则使用叠层中的首个 ETCH 层。
 
@@ -133,7 +132,7 @@ Anti-Pad 新增“全板差分过孔”按钮：先设置几何、外扩量、�
 
 ## 安装与卸载
 
-从 [Releases](https://github.com/Moyuuko/MokaSkill/releases) 下载对应版本安装包；v1.1 的文件名为 `MokaSkill_Setup_v1.1.exe`。按向导完成：
+使用本页顶部的安装包，按向导完成安装。
 
 1. 选择 Allegro `SPB_Data` 用户目录。
 2. 选择 MokaSkill 菜单栏语言（中文或 English）。
@@ -161,7 +160,7 @@ docs/demos/                  功能演示 GIF/视频（后续补充）
 2. 自动编译 `src/runtime/MokaStackupBridge.cs` 与 `src/runtime/MokaImageBridge.cs`，执行图像桥轮廓拓扑自检。
 3. 编译 `installer/MokaSkillConfig.cs`，生成配置助手并执行自检（含重复安装幂等性、`moka.env` 同步、`pcbenv` 保护、更换 `SPB_Data` 旧目录清理和卸载回滚）。
 4. 调用 Inno Setup `ISCC.exe` 编译 `installer/MokaSkillSetup.iss`。
-5. 安装器输出到 `dist/MokaSkill_Setup_v1.3.6.exe`，包含交互式 BOM 查看器及许可证文件，并提供现代向导、语言选择、卸载入口和静默配置步骤。
+5. 安装器输出到 `dist/MokaSkill_Setup_v1.3.6.1.exe`，包含交互式 BOM 查看器及许可证文件，并提供现代向导、语言选择、卸载入口和静默配置步骤。
 
 本地构建命令：
 
@@ -201,4 +200,4 @@ README 的功能表会作为演示索引；添加 GIF 后，在对应行补充�
 
 ## 版本
 
-当前版本：**v1.3.6**。安装程序与更新说明见 [GitHub Releases](https://github.com/Moyuuko/MokaSkill/releases/tag/v1.3.6)。
+当前版本为 **v1.3.6.1**。
