@@ -16,6 +16,9 @@ internal class MokaFab : Form
     readonly string board, config, prefix;
     readonly DataGridView[] grids=new DataGridView[3];
     readonly CheckBox[] use=new CheckBox[3];
+    readonly NumericUpDown letterHeight=new NumericUpDown{Minimum=1,Maximum=4,DecimalPlaces=1,Increment=0.1m,Value=1.5m,Width=76,Margin=new Padding(4,7,12,0)};
+    readonly CheckBox heavy=new CheckBox{Text="正文加粗",AutoSize=true,Margin=new Padding(7,9,12,0)};
+    readonly CheckBox outline=new CheckBox{Text="兼容线框",AutoSize=true,Margin=new Padding(7,9,12,0)};
     readonly TabControl tabs=new TabControl {Dock=DockStyle.Fill};
     readonly TextBox finished=new TextBox{Width=85};
     readonly Label info=new Label{AutoSize=true,Padding=new Padding(6,8,0,0)};
@@ -80,7 +83,7 @@ internal class MokaFab : Form
                 if(layers.Rows[j].IsNull("Origin")) layers.Rows[j]["Origin"]=j.ToString();
         Font=new Font("Microsoft YaHei UI",10);
         AutoScaleMode=AutoScaleMode.Dpi;
-        Text="Moka Skill   /   制板说明  v2.1     •     "+name;
+        Text="Moka Skill   /   制板说明  v2.2     •     "+name;
         BackColor=Color.White; ForeColor=navy;
         ClientSize=new Size(1110,670); MinimumSize=new Size(970,540); StartPosition=FormStartPosition.CenterScreen;
         var head=Bar(); head.BackColor=navy;
@@ -177,7 +180,9 @@ internal class MokaFab : Form
         foot.Controls.Add(Btn("放置到板内",()=>Output(false),true));
         foot.Controls.Add(Btn("放置并导出 Excel",()=>Output(true),true));
         foot.Controls.Add(Btn("取消",Close));
-        Controls.Add(tabs);Controls.Add(foot);Controls.Add(head);
+        var style=Bar(); style.Dock=DockStyle.Bottom; style.Height=47;
+        style.Controls.AddRange(new Control[]{Caption("板上字高 (mm)"),letterHeight,heavy,outline,Caption("默认实心字，表格随字高等比缩放")});
+        Controls.Add(tabs);Controls.Add(style);Controls.Add(foot);Controls.Add(head);
         Shown+=delegate{Activate();};
     }
     readonly Stack<Tuple<int,object[][]>> history=new Stack<Tuple<int,object[][]>>();
@@ -275,7 +280,7 @@ internal class MokaFab : Form
             FabOutput.WriteBook(sheets,prefix+".xlsx");
             File.WriteAllText(prefix+".dest",dest);
         }
-        FabData.Atomic(prefix+".plan",tmp=>FabOutput.Plan(sheets,tmp));
+        FabData.Atomic(prefix+".plan",tmp=>FabOutput.Plan(sheets,tmp,(double)letterHeight.Value,heavy.Checked,outline.Checked));
         Close();
     }
 }

@@ -80,62 +80,97 @@ internal static class FabOutput
     // Numeric paths only, in mm. SKILL never evaluates file contents.
     static void Line(TextWriter w, double x, double y, double xx, double yy)
     {
-        w.WriteLine("L 0.10 {0:F4} {1:F4} {2:F4} {3:F4}",x,y,xx,yy);
+        w.WriteLine("L 0.075 {0:F4} {1:F4} {2:F4} {3:F4}",x,y,xx,yy);
     }
-    static void Glyphs(TextWriter w, FontFamily font,string text,double cx,double cy,double width,bool title)
+    static bool Contains(List<PointF> ring, PointF p)
     {
-        if(String.IsNullOrWhiteSpace(text)) return;
-        using(var path=new GraphicsPath())
+        bool inside=false;
+        var a=ring.Last();
+        foreach(var b in ring)
         {
-            path.AddString(text,font,(int)FontStyle.Regular,100,PointF.Empty,StringFormat.GenericTypographic);
-            if(path.PointCount==0) return;
-            var box=path.GetBounds();
-            double f=Math.Min(title?0.017:0.013,(width-1.2)/Math.Max(1,box.Width));
-            if(f<0.008) throw new InvalidDataException("内容过长，请缩短文字。");
-            path.Flatten(null,1.3f);
-            var pts=path.PathPoints; var types=path.PathTypes;
-            var line=new StringBuilder();
-            string start="",last="";
-            for(int i=0;i<pts.Length;i++)
-            {
-                string p=String.Format(" {0:F4} {1:F4}",cx+(pts[i].X-box.X-box.Width/2)*f,cy-(pts[i].Y-box.Y-box.Height/2)*f);
-                if((types[i]&7)==0) { line.Clear(); line.Append("L 0.045"); start=p; last=""; }
-                if(p!=last) line.Append(p);
-                last=p;
-                if((types[i]&128)!=0 && line.Length>29)
-                {
-                    if(p!=start) line.Append(start);
-                    w.WriteLine(line);
-                }
-            }
+            if((a.Y>p.Y)!=(b.Y>p.Y) && p.X<a.X+(p.Y-a.Y)*(b.X-a.X)/(b.Y-a.Y)) inside=!inside;
+            a=b;
+        }
+        return inside;
+    }
+
+    static void Glyphs(TextWriter w,GraphicsPath path,double cx,double cy,double scale,bool outline)
+    {
+        if(path.PointCount==0) return;
+        var box=path.GetBounds();
+        path.Flatten(null,0.8f);
+        var pts=path.PathPoints; var types=path.PathTypes;
+        var rings=new List<List<PointF>>();
+        var ring=new List<PointF>();
+        for(int i=0;i<pts.Length;i++)
+        {
+            if((types[i]&7)==0) ring=new List<PointF>();
+            if(ring.Count==0 || ring.Last()!=pts[i]) ring.Add(pts[i]);
+            if((types[i]&128)==0) continue;
+            if(ring.Last()==ring[0]) ring.RemoveAt(ring.Count-1);
+            if(ring.Count>=3) rings.Add(ring);
+        }
+        Action<string,List<PointF>> write=(kind,points)=>{
+            w.Write(kind);
+            foreach(var p in points.Concat(points.Take(1)))
+                w.Write(" {0:F4} {1:F4}",cx+(p.X-box.X-box.Width/2)*scale,cy-(p.Y-box.Y-box.Height/2)*scale);
+            w.WriteLine();
+        };
+        if(outline) { foreach(var r in rings) write("L 0.08",r); return; }
+        // Even nesting depth is ink. Preserve the counters in 0, 8 and Chinese glyphs.
+        int[] depth=rings.Select(r=>rings.Count(q=>q!=r && Contains(q,r[0]))).ToArray();
+        for(int i=0;i<rings.Count;i++)
+        {
+            if(depth[i]%2!=0) continue;
+            write("F 0",rings[i]);
+            for(int j=0;j<rings.Count;j++)
+                if(depth[j]==depth[i]+1 && Contains(rings[i],rings[j][0])) write("H 0",rings[j]);
         }
     }
-    internal static void Plan(List<FabSheet> sheets,string path)
+    internal static void Plan(List<FabSheet> sheets,string path,double height=1.5,bool bold=false,bool outline=false)
     {
         using(var w=new StreamWriter(path,false,Encoding.ASCII))
         using(var font=new FontFamily("Microsoft YaHei"))
+        using(var format=StringFormat.GenericTypographic)
         foreach(var s in sheets)
         {
-            var cols=Widths(s).Select(v=>v*0.88+2.0).ToArray();
-            double width=Math.Max(cols.Sum(),Math.Max(65,s.Rows[0][0].Length*1.8+4));
-            double extra=(width-cols.Sum())/cols.Length;
-            const double h=3.4;
-            double top=h*s.Rows.Count;
-            w.WriteLine("T {0} {1:F4} {2:F4}",Array.IndexOf(FabData.Names,s.Name)+1,width,top);
-            for(int r=0;r<=s.Rows.Count;r++) Line(w,0,r*h,width,r*h);
-            Line(w,0,0,0,top); Line(w,width,0,width,top);
-            double left=0;
-            for(int c=0;c<cols.Length-1;c++) { left+=cols[c]+extra; Line(w,left,0,left,top-h); }
-            for(int r=0;r<s.Rows.Count;r++)
+            double f=height/76.0, h=height*2.15;
+            var cols=new double[s.Rows[1].Length];
+            var cells=new List<GraphicsPath>();
+            try
             {
-                left=0;
+                double minWidth=0;
+                for(int r=0;r<s.Rows.Count;r++)
                 for(int c=0;c<s.Rows[r].Length;c++)
                 {
-                    double cw=r==0?width:cols[c]+extra;
-                    Glyphs(w,font,s.Rows[r][c],left+cw/2,top-h*(r+0.5),cw,r==0);
-                    left+=cw;
+                    var g=new GraphicsPath(); cells.Add(g);
+                    string value=s.Rows[r][c];
+                    if(!String.IsNullOrWhiteSpace(value))
+                        g.AddString(value,font,(int)(bold || r==0 || s.Heads.Contains(r)?FontStyle.Bold:FontStyle.Regular),100,PointF.Empty,format);
+                    double width=(g.PointCount==0?0:g.GetBounds().Width)*f;
+                    if(r==0) minWidth=width*1.2+2*height;
+                    else cols[c]=Math.Max(cols[c],width+height*1.35);
+                }
+                double total=Math.Max(minWidth,cols.Sum()), top=h*s.Rows.Count;
+                double extra=(total-cols.Sum())/cols.Length;
+                w.WriteLine("T {0} {1:F4} {2:F4}",Array.IndexOf(FabData.Names,s.Name)+1,total,top);
+                for(int r=0;r<=s.Rows.Count;r++) Line(w,0,r*h,total,r*h);
+                Line(w,0,0,0,top); Line(w,total,0,total,top);
+                double left=0;
+                for(int c=0;c<cols.Length-1;c++) { left+=cols[c]+extra; Line(w,left,0,left,top-h); }
+                int k=0;
+                for(int r=0;r<s.Rows.Count;r++)
+                {
+                    left=0;
+                    for(int c=0;c<s.Rows[r].Length;c++)
+                    {
+                        double cw=r==0?total:cols[c]+extra;
+                        Glyphs(w,cells[k++],left+cw/2,top-h*(r+0.5),r==0?f*1.2:f,outline);
+                        left+=cw;
+                    }
                 }
             }
+            finally { foreach(var g in cells) g.Dispose(); }
         }
     }
 }

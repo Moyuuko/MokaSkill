@@ -26,9 +26,9 @@ defun(mfab_run (exe option base)
     )
 )
 
-; Each table is (id width height paths); each path is (stroke point ...).
+; Each table is (id width height paths); paths are (stroke point ...) or (fill outer hole ...).
 defun(mfab_parse (port factor)
-    let((line words tables current paths points stroke)
+    let((line words tables current paths points stroke kind)
         while(gets(line port)
             words = parseString(line " \t\r\n")
             cond(
@@ -37,14 +37,22 @@ defun(mfab_parse (port factor)
                         tables = cons(append1(current reverse(paths)) tables))
                     paths = nil
                     current = list(atoi(cadr(words)) factor*atof(nth(2 words)) factor*atof(nth(3 words))))
-                (equal(car(words) "L") && current && length(words)>=6
+                (member(car(words) '("L" "F" "H")) && current && length(words)>=6
+                    kind = car(words)
                     stroke = factor*atof(cadr(words))
                     words = cddr(words)
                     points = nil
                     while(words
                         points = cons(list(factor*atof(car(words)) factor*atof(cadr(words))) points)
                         words = cddr(words))
-                    paths = cons(cons(stroke reverse(points)) paths))
+                    points = reverse(points)
+                    cond(
+                        (equal(kind "L") paths = cons(cons(stroke points) paths))
+                        (length(points)<4 || !equal(car(points) car(last(points)))
+                            error("Open fabrication contour\n"))
+                        (equal(kind "F") paths = cons(list('fill points) paths))
+                        (caar(paths)=='fill paths = cons(append1(car(paths) points) cdr(paths)))
+                        (t error("Orphan fabrication hole\n"))))
                 (t error("Bad fabrication plan\n"))
             )
         )
@@ -99,16 +107,36 @@ defun(mfab_pick (tab)
     )
 )
 
+defun(mfab_offset (anchor points)
+    foreach(mapcar xy points
+        list(car(anchor)+car(xy) cadr(anchor)+cadr(xy)))
+)
+
+defun(mfab_fill (anchor rings)
+    let((shape closed)
+        shape = axlDBCreateOpenShape(axlPathStart(mfab_offset(anchor car(rings)) 0.0) t _mfab_layer)
+        unless(shape error("Moka: shape failed, try outline mode.\n"))
+        unwindProtect(
+            foreach(hole cdr(rings)
+                unless(axlDBCreateVoid(shape axlPathStart(mfab_offset(anchor hole) 0.0))
+                    error("Moka: void failed, try outline mode.\n")))
+            closed = axlDBCreateCloseShape(shape))
+        unless(closed error("Moka: close failed, try outline mode.\n"))
+    )
+)
+
 defun(mfab_draw (instances)
     let((anchor points result count)
         count = 0
         foreach(instance instances
             anchor = car(instance)
             foreach(segment cdr(instance)
-                points = foreach(mapcar xy cdr(segment)
-                    list(car(anchor)+car(xy) cadr(anchor)+cadr(xy)))
-                result = axlDBCreateLine(points car(segment) _mfab_layer nil nil)
-                unless(result && car(result) error("Moka: could not create line\n"))
+                if(car(segment)=='fill then
+                    mfab_fill(anchor cdr(segment))
+                else
+                    points = mfab_offset(anchor cdr(segment))
+                    result = axlDBCreateLine(points car(segment) _mfab_layer nil nil)
+                    unless(result && car(result) error("Moka: could not create line\n")))
                 count = count+1
             )
         )

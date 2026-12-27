@@ -29,7 +29,16 @@ defun(mfab_check_units ()
     )
 )
 mfab_check_units()
-defun(axlPathStart (pts) pts)
+defun(axlPathStart (pts @optional width) pts)
+defun(axlDBCreateOpenShape (path solid layer)
+    unless(solid && equal(car(path) car(last(path))) error("bad shape\n"))
+    draws=draws+1
+    opened=opened+1
+    t)
+defun(axlDBCreateVoid (shape path)
+    holes=holes+1
+    !failHole)
+defun(axlDBCreateCloseShape (shape) mockClosed=mockClosed+1 list(t))
 defun(axlClearDynamics () t)
 defun(axlAddSimpleMoveDynamics (pt outline kind @key ref_point)
     unless(equal(car(outline) 0:0) && equal(car(last(outline)) 0:0) error("outline\n"))
@@ -51,12 +60,16 @@ defun(mfab_test ()
         unless(length(tabs)==3 error("missing table\n"))
         expected=0
         foreach(tab tabs expected=expected+length(nth(3 tab)))
+        opened=0 mockClosed=0 holes=0 failHole=nil
         picks=0 limit=1 begun=0 committed=0 rolled=0 draws=0 failAt=0
         when(mfab_place(tabs) || begun!=0 error("cancel wrote to DB\n"))
         picks=0 limit=3
         unless(mfab_place(tabs) && committed==1 && draws==expected error("placement failed\n"))
         picks=0 draws=0 failAt=4
         when(errset(mfab_place(tabs) nil) || rolled!=1 || committed!=1 error("rollback failed\n"))
+        unless(opened>0 && holes>0 && mockClosed==opened error("bad fills\n"))
+        picks=0 draws=0 failAt=0 failHole=t
+        when(errset(mfab_place(tabs) nil) || rolled!=2 || mockClosed!=opened error("void rollback failed\n"))
         printf("PASS: %d paths, anchors, cancellation, commit, rollback\n" expected)
     )
 )
