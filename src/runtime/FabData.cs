@@ -50,6 +50,12 @@ internal static partial class MokaStackupBridge
                 !new[]{"PP","CORE","介质"}.Contains(r[2].ToString().Trim().ToUpperInvariant()))
                 throw new Exception("请补齐第 "+(group+1)+" 个层间的类型（PP、CORE 或介质）、材料、厚度和 Dk。");
             var copy=(XmlElement)node.CloneNode(true);
+            if(name=="" && node.LocalName=="layer") {
+                int serial=1;
+                do { name="MOKA_DIEL_"+group+"_"+serial++; }
+                while(rows.Cast<DataRow>().Any(x=>String.Equals(x[1].ToString().Trim(),name,StringComparison.OrdinalIgnoreCase)));
+                r[1]=name;usedNames.Add(name);
+            }
             if(name!=LayerName(node)) SetLayerName(xml,copy,name);
             if(mat!=LayerAttribute(node,"CDS_LAYER_MATERIAL")) SetLayerAttribute(xml,copy,"CDS_LAYER_MATERIAL",mat);
             if(r[4].ToString()!=baseline[id][4].ToString())

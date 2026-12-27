@@ -121,6 +121,28 @@ defun(mfab_place (tables)
     )
 )
 
+; Standalone path for older PCB Editor installs without the Moka loader.
+defun(mfab_tech (fileName logFile writing)
+    let((fmt result)
+        cond(
+            (writing && isCallable('msi_import_native_tcf)
+                msi_import_native_tcf(fileName logFile))
+            (!writing && isCallable('msi_export_native_tcf)
+                msi_export_native_tcf(fileName logFile))
+            (t
+                fmt = if(writing then
+                    sprintf(nil "techfile -r -q -d \"%s\" %%s" axlOSBackSlash(fileName))
+                else
+                    sprintf(nil "techfile -w -i xpe %%s \"%s\"" axlOSBackSlash(fileName)))
+                result = if(writing then
+                    axlRunBatchDBProgram("techfile" fmt ?logfile logFile ?reloadDB t)
+                else
+                    axlRunBatchDBProgram("techfile" fmt ?logfile logFile))
+                result==t && isFile(fileName))
+        )
+    )
+)
+
 defun(mfab_execute (mode base)
     let((exe board port tables)
         exe = if(_mfab_helper then _mfab_helper else strcat(msi_install_dir() "/MokaFab.exe"))
@@ -129,7 +151,7 @@ defun(mfab_execute (mode base)
             (!isFile(exe) axlUIConfirm("MokaFab.exe missing. Build/install the fabrication module."))
             (!isFile(board) axlUIConfirm("Save this BRD first, then reopen Fabrication Instructions."))
             (!axlLayerGet(_mfab_layer) axlUIConfirm("Missing BOARD GEOMETRY/DIMENSION layer."))
-            (!msi_export_native_tcf(strcat(base ".tcf") strcat(base ".log"))
+            (!mfab_tech(strcat(base ".tcf") strcat(base ".log") nil)
                 axlUIConfirm("Cannot export Allegro technology file. No changes."))
             (t
                 port = outfile(strcat(base ".board"))
@@ -137,7 +159,7 @@ defun(mfab_execute (mode base)
                 cond(
                     (!mfab_run(exe mode base) axlMsgPut("Moka: fabrication helper failed."))
                     (isFile(strcat(base ".apply.tcf"))
-                        if(msi_import_native_tcf(strcat(base ".apply.tcf") strcat(base ".log")) then
+                        if(mfab_tech(strcat(base ".apply.tcf") strcat(base ".log") t) then
                             axlUIConfirm("Imported. Check Cross-section and DRC before saving. Reopen and read Allegro settings.")
                         else
                             axlUIConfirm("Import failed. Check the board and the backup TCF before saving.")))
@@ -163,7 +185,8 @@ defun(mfab_open (mode)
             unwindProtect(
                 unless(errset(mfab_execute(mode base) t)
                     axlUIConfirm("Moka: fabrication error. Check the command window."))
-                progn(_mfab_busy=nil msi_cleanup_paths(paths)))
+                progn(_mfab_busy=nil
+                    foreach(tmp paths when(isFile(tmp) errset(axlTempFileRemove(tmp) nil)))))
         )
     )
 )

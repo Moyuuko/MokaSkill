@@ -8,6 +8,8 @@ using System.Globalization;
 using System.Data;
 using System.Collections.Generic;
 
+[assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.6.2")]
+
 internal class MokaFab : Form
 {
     readonly DataSet live, doc;
@@ -37,7 +39,7 @@ internal class MokaFab : Form
                 return 0;
             }
             if(args.Length==0) {
-                MessageBox.Show("请在 Allegro 的 Moka skill → 制板说明 中运行。\n单独打开叠层表可输入 moka_stackup_table。","Moka Skill");
+                MessageBox.Show("请在 Allegro 中加载试用脚本或使用 Moka skill → 制板说明。\n单独打开叠层表可输入 moka_stackup_table。","Moka Skill");
                 return 0;
             }
             if(args.Length!=2) return 2;
@@ -78,7 +80,7 @@ internal class MokaFab : Form
                 if(layers.Rows[j].IsNull("Origin")) layers.Rows[j]["Origin"]=j.ToString();
         Font=new Font("Microsoft YaHei UI",10);
         AutoScaleMode=AutoScaleMode.Dpi;
-        Text="Moka Skill   /   制板说明  v2     •     "+name;
+        Text="Moka Skill   /   制板说明  v2.1     •     "+name;
         BackColor=Color.White; ForeColor=navy;
         ClientSize=new Size(1110,670); MinimumSize=new Size(970,540); StartPosition=FormStartPosition.CenterScreen;
         var head=Bar(); head.BackColor=navy;
@@ -145,7 +147,13 @@ internal class MokaFab : Form
             } else {
                 g.Columns[9].ReadOnly=true;
                 var combo=new DataGridViewComboBoxColumn{DataPropertyName="类型",HeaderText="类型",DisplayStyle=DataGridViewComboBoxDisplayStyle.Nothing};
-                combo.Items.AddRange("单线","差分");g.Columns.RemoveAt(1);g.Columns.Insert(1,combo);
+                combo.Items.AddRange("单线","差分");g.AutoGenerateColumns=false;
+                var cols=g.Columns.Cast<DataGridViewColumn>().ToArray();
+                g.DataSource=null;
+                g.Columns.Clear();
+                cols[1]=combo;
+                foreach(var column in cols) {column.DisplayIndex=-1; g.Columns.Add(column);}
+                g.DataSource=doc.Tables[i];
                 line.Controls.Add(Btn("添加手工行",delegate{
                     doc.Tables[2].Rows.Add(true,"单线","手工","","","","","","","手工");
                     g.CurrentCell=g.Rows[g.Rows.Count-1].Cells[3];
@@ -220,6 +228,15 @@ internal class MokaFab : Form
         SaveSettings();
         File.Move(pending,prefix+".apply.tcf");
         Close();
+    }
+    // Old WinForms can try to size already removed columns on an empty grid.
+    protected override void Dispose(bool disposing) {
+        if(disposing && grids!=null) foreach(var g in grids) {
+            if(g==null || g.IsDisposed) continue;
+            g.AutoSizeRowsMode=DataGridViewAutoSizeRowsMode.None;
+            g.AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.None;
+        }
+        base.Dispose(disposing);
     }
     bool Changed() { return !FabData.Baseline(doc).SequenceEqual(FabData.Baseline(live)); }
     void Review() {

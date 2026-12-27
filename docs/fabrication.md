@@ -1,5 +1,11 @@
 # 制板说明
 
+## 旧版兼容试用
+
+Windows 7 SP1 请先安装 .NET Framework 4.6.2 或更高的兼容版本。辅助程序以 AnyCPU 构建，不调用本机 Office。独立加载脚本和程序放在同一目录，保留 try.il 原名。Allegro 命令行执行 `skill load("D:/MokaFab/try.il")` 后输入 `moka_stackup_table`。不要求安装整套 MokaSkill。旧格式 TCF 中无名的新增介质写回时自动分配唯一名称。
+
+兼容目标为 Allegro 16.6、17.2 和 17.4。已验证旧式 crossSection 与新版 x-section 两类数据和 17.4 命令行示例板写回。Windows 7、16.6 和 17.2 仍需在相应环境实测。
+
 ## 放置叠层表
 
 1. 在已保存的 BRD 副本中，选择 **Moka skill → 制板说明 → 叠层表**，或在命令窗口输入 `moka_stackup_table`。
