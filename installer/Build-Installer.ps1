@@ -1,5 +1,5 @@
 ﻿[CmdletBinding()]
-param()
+param([switch]$SingleFile)
 
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
@@ -114,6 +114,12 @@ Copy-Item -LiteralPath $configExe -Destination $selfTestExe -Force
 $selfTestExit = $LASTEXITCODE
 Remove-Item -LiteralPath $selfTestExe -Force -ErrorAction SilentlyContinue
 if ($selfTestExit -ne 0) { throw 'MokaSkillConfig.exe 自检失败。' }
+
+if ($SingleFile) {
+    & python (Join-Path $PSScriptRoot 'build-single.py')
+    if ($LASTEXITCODE -ne 0) { throw 'Single-file installer build failed.' }
+    return
+}
 
 # 6. Locate Inno Setup and build installer
 $isccCandidates = @(

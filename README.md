@@ -1,4 +1,14 @@
-# MokaSkill v1.3.6
+# Moka Skill v1.3.6.1
+
+[下载 MokaSkill_Setup_v1.3.6.1.exe](https://github.com/IMFatCatFat/MokaSkill/raw/refs/heads/release/1.3.6.1/dist/MokaSkill_Setup_v1.3.6.1.exe)
+
+关闭 Allegro，运行安装程序，选择实际的 Allegro HOME（通常为含 pcbenv 的 SPB_Data）。完成后重启 Allegro。再次运行同一 EXE 可以修复或卸载此版。已有旧版时建议先备份 pcbenv 和自定义标识。安装包未签名，Windows 7 SP1 需要 .NET Framework 4.6.2 或更高兼容版本。未在 Win7、16.6 和 17.2 实机验证。
+
+- 制板说明和英文叠层表使用原生 Text，支持介质编辑、三表放置和 Excel 导出。物理写回请使用 BRD 副本。详情见 [制板说明](docs/fabrication.md)。
+- PCB 标识新增中文字符，可选字体、字高、旋转和镜像，生成带字孔的 Shape。
+- 单文件版构建使用 Windows PowerShell 执行 installer/Build-Installer.ps1 -SingleFile，需要 Python 3.9+。原 Inno Setup 构建方式仍保留。
+
+## 原版说明
 
 v1.3.6 修复 Allegro 17.4+ 高分屏 2x 图标分支未触发、`MokaImageBridge` 多层嵌套/细框轮廓层级错位与 SVG 圆角矩形丢失、走线分析器误清用户网络颜色、`moka_info` 覆盖 Find 过滤器等问题；优化高点数轮廓自交检测至 $O(N)$ 与流式安全持久化，为「导入图片」支持自定义标识名称与自动取文件名，并将 C# 运行时桥接编译、自检与版本校验纳入 `Build-Installer.ps1` 全链路打包。v1.3.5 修复导入图形的放置/保存/删除报错与压缩 SVG 导入；v1.3.3 为 PCB 标识放置新增 **导入图片** 功能（PNG/JPG/BMP/GIF/TIFF/SVG 矢量化与持久化）。安装包和更新说明见 [GitHub Releases](https://github.com/Moyuuko/MokaSkill/releases/tag/v1.3.6)。
 

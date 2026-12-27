@@ -1,6 +1,6 @@
 #define AppName "Moka Skill"
-#define AppVersion "1.3.6"
-#define AppDisplayVersion "v1.3.6"
+#define AppVersion "1.3.6.1"
+#define AppDisplayVersion "v1.3.6.1"
 #define AppPublisher "Moka Skill"
 
 [Setup]
@@ -23,7 +23,7 @@ WizardSizePercent=110
 SetupLogging=yes
 Uninstallable=yes
 UninstallDisplayName={#AppName} {#AppDisplayVersion}
-VersionInfoVersion={#AppVersion}.0
+VersionInfoVersion={#AppVersion}
 VersionInfoCompany={#AppPublisher}
 VersionInfoDescription={#AppName} installer
 VersionInfoProductName={#AppName}
