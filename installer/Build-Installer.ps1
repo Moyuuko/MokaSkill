@@ -70,6 +70,11 @@ Write-Host 'Building MokaFab.exe...'
 & $csc /nologo /target:winexe /main:MokaFab /codepage:65001 /optimize+ /reference:System.IO.Compression.dll "/out:$fabExe" @fabSources
 if ($LASTEXITCODE -ne 0) { throw 'MokaFab.exe 编译失败。' }
 
+$markExe = Join-Path $runtimeDir 'MokaMark.exe'
+$markSource = Join-Path $runtimeDir 'MokaMark.cs'
+& $csc /nologo /target:winexe /codepage:65001 /optimize+ "/out:$markExe" $markSource
+if ($LASTEXITCODE -ne 0) { throw 'MokaMark.exe build failed.' }
+
 $imageCs = Join-Path $runtimeDir 'MokaImageBridge.cs'
 $imageExe = Join-Path $runtimeDir 'MokaImageBridge.exe'
 Write-Host 'Building MokaImageBridge.exe...'

@@ -122,6 +122,7 @@ foreach(mod_file '(
     "moka_copper_corner.il"
     "stackup_impedance.il"
     "moka_fabrication.il"
+    "moka_cn_text.il"
     "moka_interactive_bom.il"
     "allegro_cleanup.il"
 )
