@@ -136,6 +136,11 @@ defun(mfab_execute (mode base)
                 unwindProtect(fprintf(port "%s\n" board) close(port))
                 cond(
                     (!mfab_run(exe mode base) axlMsgPut("Moka: fabrication helper failed."))
+                    (isFile(strcat(base ".apply.tcf"))
+                        if(msi_import_native_tcf(strcat(base ".apply.tcf") strcat(base ".log")) then
+                            axlUIConfirm("Imported. Check Cross-section and DRC before saving. Reopen and read Allegro settings.")
+                        else
+                            axlUIConfirm("Import failed. Check the board and the backup TCF before saving.")))
                     (!isFile(strcat(base ".plan")) axlMsgPut("Moka: cancelled."))
                     (!(tables = mfab_read(strcat(base ".plan"))) axlUIConfirm("Cannot read drawing plan."))
                     (!mfab_place(tables) axlMsgPut("Moka: cancelled. No tables placed."))
@@ -152,7 +157,7 @@ defun(mfab_open (mode)
     let((base paths)
         unless(_mfab_busy
             base = axlTempFile(t)
-            paths = foreach(mapcar suffix list("" ".board" ".tcf" ".log" ".plan" ".dest" ".xlsx")
+            paths = foreach(mapcar suffix list("" ".board" ".tcf" ".log" ".plan" ".dest" ".xlsx" ".pending" ".apply.tcf")
                 strcat(base suffix))
             _mfab_busy = t
             unwindProtect(

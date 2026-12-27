@@ -11,6 +11,69 @@ using System.Collections.Generic;
 // Compiled with the existing bridge to share the legacy and wholeFile TCF readers.
 internal static partial class MokaStackupBridge
 {
+    // Keep conductors, external coatings and physical constraints intact.
+    internal static void PatchDielectrics(string file,string output,DataSet doc,DataSet live)
+    {
+        var xml=LoadXml(file);
+        string units=GetUnits(xml).Trim().ToLowerInvariant();
+        if(units=="microns") units="micron";
+        var all=LayerElements(xml);
+        var copper=all.Where(x=>LayerType(x)=="CONDUCTOR" || LayerType(x)=="PLANE").ToList();
+        int first=all.IndexOf(copper.First()),last=all.IndexOf(copper.Last());
+        var src=all.GetRange(first,last-first+1);
+        var baseline=live.Tables[1].Rows;
+        var rows=doc.Tables[1].Rows;
+        if(src.Count!=baseline.Count || copper.Count<2 || rows.Count<3 ||
+            !FabData.Baseline(doc).SequenceEqual(FabData.Baseline(live)))
+            throw new Exception("叠层结构不匹配，请重新读取。");
+        int group=-1, count=0;
+        var usedNames=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach(DataRow r in rows) {
+            int id;
+            if(!Int32.TryParse(r[6].ToString(),out id) || id<0 || id>=src.Count)
+                throw new Exception("无法定位介质来源，请重新读取。");
+            var node=src[id];
+            string name=r[1].ToString().Trim();
+            if(name!="" && !usedNames.Add(name)) throw new Exception("层名重复："+name);
+            if(r[0].ToString()!=""){
+                group++;
+                if(group>=copper.Count || node!=copper[group] || (group>0 && count==0) ||
+                   !r.ItemArray.Take(6).Select(x=>x.ToString()).SequenceEqual(baseline[id].ItemArray.Take(6).Select(x=>x.ToString())))
+                    throw new Exception("写回仅限介质，请保留原铜层、顺序和参数。");
+                count=0;continue;
+            }
+            if(group<0 || group+1>=copper.Count || LayerType(node)!="DIELECTRIC" ||
+                id<=src.IndexOf(copper[group]) || id>=src.IndexOf(copper[group+1]))
+                throw new Exception("仅支持相邻铜层之间的普通介质。");
+            string mat=r[3].ToString().Trim();
+            if(mat=="" || !FabData.Positive(r[4]) || !FabData.Positive(r[5]) ||
+                !new[]{"PP","CORE","介质"}.Contains(r[2].ToString().Trim().ToUpperInvariant()))
+                throw new Exception("请补齐第 "+(group+1)+" 个层间的类型（PP、CORE 或介质）、材料、厚度和 Dk。");
+            var copy=(XmlElement)node.CloneNode(true);
+            if(name!=LayerName(node)) SetLayerName(xml,copy,name);
+            if(mat!=LayerAttribute(node,"CDS_LAYER_MATERIAL")) SetLayerAttribute(xml,copy,"CDS_LAYER_MATERIAL",mat);
+            if(r[4].ToString()!=baseline[id][4].ToString())
+                SetLayerAttribute(xml,copy,"CDS_LAYER_THICKNESS",FromMil(ParseDouble(r[4].ToString(),0)/0.0254,units).ToString("0.############",CultureInfo.InvariantCulture));
+            if(r[5].ToString()!=baseline[id][5].ToString())
+                SetLayerAttribute(xml,copy,"CDS_LAYER_DIELECTRIC_CONSTANT",r[5].ToString());
+            var after=copper[group+1];
+            after.ParentNode.InsertBefore(copy,after);
+            count++;
+        }
+        if(group+1!=copper.Count)throw new Exception("铜层不完整。");
+        foreach(var n in src.Where(n=>!copper.Contains(n))) {
+            if(LayerType(n)!="DIELECTRIC")throw new Exception("不支持特殊层结构。");
+            n.ParentNode.RemoveChild(n);
+        }
+        SaveDocument(xml,output);
+        var check=ReadFab(output,"check").Tables[1].Rows;
+        if(check.Count!=rows.Count) throw new Exception("写回文件行数校验失败。");
+        for(int i=0;i<rows.Count;i++)
+            foreach(int c in new[]{0,1,3,4,5})
+                if(check[i][c].ToString().Trim()!=rows[i][c].ToString().Trim() &&
+                    !(c>=4 && Math.Abs(ParseDouble(check[i][c].ToString(),-1)-ParseDouble(rows[i][c].ToString(),-2))<0.00000051))
+                    throw new Exception("写回前校验失败，第 "+(i+1)+" 行。");
+    }
     internal static DataSet ReadFab(string file, string board)
     {
         var xml = LoadXml(file);
@@ -35,7 +98,7 @@ internal static partial class MokaStackupBridge
                 Regex.IsMatch(mat,@"(?i)CORE") ? "CORE" : "介质";
             data.Tables["Layers"].Rows.Add(cu ? "L"+(++num) : "", LayerName(node), kind, mat,
                 value > 0 ? FabData.Fmt(ToMil(value, units)*0.0254) : "",
-                cu ? "" : LayerAttribute(node,"CDS_LAYER_DIELECTRIC_CONSTANT"));
+                cu ? "" : LayerAttribute(node,"CDS_LAYER_DIELECTRIC_CONSTANT"),data.Tables[1].Rows.Count.ToString());
         }
         if (num == 0 || num != layers.Count) throw new InvalidDataException("铜层数量不一致");
         foreach (var cs in PhysicalCSetElements(xml))
@@ -78,6 +141,7 @@ internal static class FabData
         foreach (var f in Fields) notes.Rows.Add(f, f==Fields[0] ? name : "");
         var stack = d.Tables.Add("Layers");
         foreach(var c in new[]{"层序","层名","类型","材料","厚度 (mm)","Dk"}) stack.Columns.Add(c);
+        stack.Columns.Add("Origin");
         var rules = d.Tables.Add("Rules");
         rules.Columns.Add("选用",typeof(bool)).DefaultValue=false;
         foreach(var c in new[]{"类型","规则","走线层","目标 (Ω)","线宽 (mil)","线距 (mil)","公差","参考层","来源"}) rules.Columns.Add(c);
@@ -91,7 +155,7 @@ internal static class FabData
         var snap = d.Tables["Original"]; snap.Clear();
         foreach(var key in new[]{"Layers","Rules"})
             foreach(DataRow row in d.Tables[key].Rows)
-                snap.Rows.Add(key+"  "+String.Join(" | ",row.ItemArray.Skip(key=="Rules"?1:0)));
+                snap.Rows.Add(key+"  "+String.Join(" | ",row.ItemArray.Skip(key=="Rules"?1:0).Take(key=="Rules"?9:6)));
     }
     internal static void Refresh(DataSet d, DataSet live)
     {

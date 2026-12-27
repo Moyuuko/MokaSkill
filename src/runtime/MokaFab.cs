@@ -72,9 +72,13 @@ internal class MokaFab : Form
         live=MokaStackupBridge.ReadFab(prefix+".tcf",name);
         bool restored=File.Exists(config);
         doc=restored?FabData.Restore(config):live.Copy();
+        var layers=doc.Tables[1];
+        if(!Changed() && layers.Rows.Count==live.Tables[1].Rows.Count)
+            for(int j=0;j<layers.Rows.Count;j++)
+                if(layers.Rows[j].IsNull("Origin")) layers.Rows[j]["Origin"]=j.ToString();
         Font=new Font("Microsoft YaHei UI",10);
         AutoScaleMode=AutoScaleMode.Dpi;
-        Text="Moka Skill   /   制板说明     •     "+name;
+        Text="Moka Skill   /   制板说明  v2     •     "+name;
         BackColor=Color.White; ForeColor=navy;
         ClientSize=new Size(1110,670); MinimumSize=new Size(970,540); StartPosition=FormStartPosition.CenterScreen;
         var head=Bar(); head.BackColor=navy;
@@ -116,7 +120,28 @@ internal class MokaFab : Form
                 grids[0].CellValueChanged+=delegate(object sender,DataGridViewCellEventArgs e){
                     if(e.RowIndex==2 && e.ColumnIndex==1) finished.Text=doc.Tables[0].Rows[2][1].ToString();
                 };
-                line.Controls.Add(Caption("从 TOP 到 BOTTOM 核对铜厚与介质，未标明的 PP / CORE 请手工确认。"));
+                g.Columns["Origin"].Visible=false;
+                g.MultiSelect=false;
+                line.Controls.Add(Btn("上方插入",()=>EditLayer(-1)));
+                line.Controls.Add(Btn("下方插入",()=>EditLayer(1)));
+                line.Controls.Add(Btn("复制到下方",()=>EditLayer(2),true));
+                line.Controls.Add(Btn("删除本行",()=>EditLayer(0)));
+                line.Controls.Add(Btn("撤销",UndoLayer));
+                line.Controls.Add(Btn("写回介质…",ImportLayers));
+                line.AutoScroll=true; line.Height=64;
+                var summary=Caption(""); summary.Dock=DockStyle.Bottom;summary.Padding=new Padding(4,8,2,8);
+                page.Controls.Add(summary);
+                Action update=delegate{
+                    var rows=layers.Rows.Cast<DataRow>().Where(r=>r.RowState!=DataRowState.Deleted).ToList();
+                    bool ok=rows.All(r=>FabData.Positive(r[4]));
+                    summary.Text="介质 "+rows.Count(r=>r[0].ToString()=="")+" 片     各层厚度合计 "+
+                        (ok?FabData.Fmt(rows.Sum(r=>Double.Parse(r[4].ToString(),CultureInfo.InvariantCulture)))+" mm":"待补全")+
+                        "     合计不替代成品板厚。插入后可双击修改类型、材料、厚度和 Dk。";
+                };
+                layers.RowChanged+=delegate{update();}; layers.RowDeleted+=delegate{update();};update();
+                g.Columns[3].DefaultCellStyle.WrapMode=DataGridViewTriState.True;
+                g.AutoSizeRowsMode=DataGridViewAutoSizeRowsMode.AllCells;
+                g.RowTemplate.MinimumHeight=32;
             } else {
                 g.Columns[9].ReadOnly=true;
                 var combo=new DataGridViewComboBoxColumn{DataPropertyName="类型",HeaderText="类型",DisplayStyle=DataGridViewComboBoxDisplayStyle.Nothing};
@@ -130,7 +155,7 @@ internal class MokaFab : Form
                 }));
                 line.Controls.Add(Caption("目标可来自规则名，正间距提示差分。核对类型、参考层和公差后勾选。"));
             }
-            int[] weights=i==0?new[]{26,74}:i==1?new[]{10,23,16,22,18,11}:new[]{6,8,16,10,10,11,11,9,12,7};
+            int[] weights=i==0?new[]{26,74}:i==1?new[]{9,18,13,34,16,10,1}:new[]{6,8,16,10,10,11,11,9,12,7};
             foreach(DataGridViewColumn c in g.Columns) {
                 c.FillWeight=weights[c.Index];
                 c.MinimumWidth=i==0?120:Math.Max(58,weights[c.Index]*7);
@@ -146,6 +171,55 @@ internal class MokaFab : Form
         foot.Controls.Add(Btn("取消",Close));
         Controls.Add(tabs);Controls.Add(foot);Controls.Add(head);
         Shown+=delegate{Activate();};
+    }
+    readonly Stack<Tuple<int,object[][]>> history=new Stack<Tuple<int,object[][]>>();
+    void FocusRow(int pos) {
+        var g=grids[1]; g.ClearSelection();
+        g.CurrentCell=g.Rows[Math.Min(pos,g.Rows.Count-1)].Cells[3];
+        g.Focus();
+    }
+    void UndoLayer() {
+        if(history.Count==0) {info.Text="没有可撤销的增删操作";return;}
+        var snap=history.Pop();var t=doc.Tables[1];t.Clear();
+        foreach(var row in snap.Item2)t.Rows.Add(row);
+        FocusRow(snap.Item1);info.Text="已恢复到上次增删前的叠层";
+    }
+    void EditLayer(int op) {
+        var t=doc.Tables[1]; var g=grids[1];
+        if(g.CurrentRow==null) throw new Exception("请先选中一行。");
+        int pos=g.CurrentRow.Index;
+        int at=pos+(op>0?1:0);
+        var src=t.Rows[pos]; bool copper=src[0].ToString()!="";
+        if((op==0 || op==2) && copper) throw new Exception("铜层不能复制或删除。请选择介质行。");
+        if(op!=0 && (at==0 || at>=t.Rows.Count)) throw new Exception("请在 TOP 和 BOTTOM 之间插入。");
+        if(op==0 && t.Rows[pos-1][0].ToString()!="" && t.Rows[pos+1][0].ToString()!="")
+            throw new Exception("两层铜之间至少保留一片介质。");
+        history.Push(Tuple.Create(pos,t.Rows.Cast<DataRow>().Select(r=>r.ItemArray).ToArray()));
+        if(op==0) t.Rows.RemoveAt(pos);
+        else {
+            var next=t.NewRow();
+            if(op==2) {
+                next.ItemArray=src.ItemArray;
+                next[1]="";
+            } else {
+                var template=copper?t.Rows[pos+op]:src;
+                next.ItemArray=new object[]{"","","PP","","","",template[6]};
+            }
+            t.Rows.InsertAt(next,at);
+        }
+        FocusRow(at);use[1].Checked=true;
+        info.Text="已修改说明表，尚未写回板内。撤销会恢复上次增删前的整张叠层表。";
+    }
+    void ImportLayers() {
+        if(Changed()) throw new Exception("板内数据已有变化，请查看差异并重新读取后再编辑。");
+        string pending=prefix+".pending";
+        MokaStackupBridge.PatchDielectrics(prefix+".tcf",pending,doc,live);
+        string backup=board+"."+DateTime.Now.ToString("yyyyMMdd-HHmmssfff")+".before-fab.tcf";
+        if(!Ask("将原板的 "+live.Tables[1].Rows.Count+" 行改为 "+doc.Tables[1].Rows.Count+" 行，并重新加载当前设计。仅更新铜层之间的介质，PP/CORE 为说明标签。未列出的属性（含 Df）继承原介质。\n\n请仅在已保存的 BRD 副本试用。原技术文件会备份到板文件旁。确认写回？")) return;
+        File.Copy(prefix+".tcf",backup);
+        SaveSettings();
+        File.Move(pending,prefix+".apply.tcf");
+        Close();
     }
     bool Changed() { return !FabData.Baseline(doc).SequenceEqual(FabData.Baseline(live)); }
     void Review() {
@@ -164,7 +238,7 @@ internal class MokaFab : Form
     bool Ask(string s) {return MessageBox.Show(this,s,"制板说明",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes;}
     void RefreshLive() {
         if(!Ask("用本次打开时的板内数据替换叠层和板内阻抗行？加工要求和手工阻抗行将保留。")) return;
-        FabData.Refresh(doc,live); info.Text="已重新读取，请核对并勾选阻抗行";
+        history.Clear();FabData.Refresh(doc,live); info.Text="已重新读取，请核对并勾选阻抗行";
     }
     void SaveSettings(){ FabData.Atomic(config,tmp=>doc.WriteXml(tmp,XmlWriteMode.IgnoreSchema)); }
     void Output(bool excel) {
