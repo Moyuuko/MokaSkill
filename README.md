@@ -8,6 +8,10 @@ MokaSkill 是 Allegro的 SKILL 工具。
 
 用以辅助PCB设计。
 
+## 制板说明（开发分支）
+
+在已保存的 BRD 中选择 **Moka skill → 制板说明 → 叠层表**。也可打开「完整制板说明」，核对加工要求、层压结构和阻抗要求，勾选输出内容后在板上依次点选左下角。支持同步导出 XLSX。详见[使用和验证说明](docs/fabrication.md)。
+
 ## 功能总览
 
 | 功能 | 命令 | 说明 | 快捷键 |
@@ -19,6 +23,7 @@ MokaSkill 是 Allegro的 SKILL 工具。
 | Anti-Pad | `moka_dp_antipad` | 差分对和过孔相关的反焊盘设置工具 | — |
 | 覆铜工具 | `moka_copper_corner` | 选择铜皮并进行批量或单角倒角/圆角处理 | — |
 | 一键动态覆铜 | `moka_quick_copper` | 快速创建铜皮 | `Shift+D` |
+| 制板说明 | `moka_fabrication` | 选表放置和 Excel 输出，单表命令见使用说明 | — |
 | Stackup / Impedance | `moka_stackup_impedance` | 层叠与阻抗面板，支持工程数据导出和导入校验 | — |
 | 交互式 BOM（MokaSkill 内置） | `moka_ibom` | 直接生成离线 HTML，支持分组、搜索及正反面器件定位；也可从 `mokaskill` 主面板运行 | — |
 | 交互式 BOM 设置（MokaSkill 内置） | `moka_ibom_config` | 配置默认显示层、焊盘、深色模式、BOM 布局及自动打开；也可从 `mokaskill` 主面板打开 | — |

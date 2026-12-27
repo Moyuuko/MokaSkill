@@ -5,7 +5,7 @@ using System.IO;
 using System.Text;
 using System.Xml;
 
-internal static class MokaStackupBridge
+internal static partial class MokaStackupBridge
 {
     private const string SpreadsheetNamespace = "urn:schemas-microsoft-com:office:spreadsheet";
     private const string FormatName = "Moka Stackup Impedance";

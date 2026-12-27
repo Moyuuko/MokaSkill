@@ -34,6 +34,7 @@ $versionChecks = @(
     (Join-Path $srcDir 'moka_copper_corner.il'),
     (Join-Path $srcDir 'pin_swap.il'),
     (Join-Path $srcDir 'stackup_impedance.il'),
+    (Join-Path $srcDir 'moka_fabrication.il'),
     (Join-Path $srcDir 'allegro_cleanup.il'),
     (Join-Path $srcDir 'pcb-symbols\mooretronics_symbols.il')
 )
@@ -61,6 +62,13 @@ $stackupExe = Join-Path $runtimeDir 'MokaStackupBridge.exe'
 Write-Host 'Building MokaStackupBridge.exe...'
 & $csc /nologo /target:exe /optimize+ /reference:System.Xml.dll "/out:$stackupExe" $stackupCs
 if ($LASTEXITCODE -ne 0) { throw 'MokaStackupBridge.exe 编译失败。' }
+
+$fabExe = Join-Path $runtimeDir 'MokaFab.exe'
+$fabSources = @('MokaStackupBridge.cs','FabData.cs','FabOutput.cs','MokaFab.cs') |
+    ForEach-Object { Join-Path $runtimeDir $_ }
+Write-Host 'Building MokaFab.exe...'
+& $csc /nologo /target:winexe /main:MokaFab /codepage:65001 /optimize+ /reference:System.IO.Compression.dll "/out:$fabExe" @fabSources
+if ($LASTEXITCODE -ne 0) { throw 'MokaFab.exe 编译失败。' }
 
 $imageCs = Join-Path $runtimeDir 'MokaImageBridge.cs'
 $imageExe = Join-Path $runtimeDir 'MokaImageBridge.exe'

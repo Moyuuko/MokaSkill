@@ -45,6 +45,7 @@ Source: "..\src\pin_swap.il"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\src\dp_antipad.il"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\src\moka_copper_corner.il"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\src\stackup_impedance.il"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\src\moka_fabrication.il"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\src\moka_interactive_bom.il"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\src\interactive-bom\exportJson.il"; DestDir: "{app}\interactive-bom"; Flags: ignoreversion
 Source: "..\src\interactive-bom\jsonDecode.il"; DestDir: "{app}\interactive-bom"; Flags: ignoreversion
@@ -57,6 +58,7 @@ Source: "..\src\pcb-symbols\mooretronics_glyphs.il"; DestDir: "{app}\mooretronic
 Source: "..\src\pcb-symbols\icons\*.bmp"; DestDir: "{app}\mooretronics-symbols\icons"; Flags: ignoreversion
 Source: "..\src\runtime\MokaImageBridge.exe"; DestDir: "{app}\mooretronics-symbols"; Flags: ignoreversion
 Source: "..\src\runtime\MokaStackupBridge.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\src\runtime\MokaFab.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "build\MokaSkillConfig.exe"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]

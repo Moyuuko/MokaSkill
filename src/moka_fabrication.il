@@ -1,0 +1,174 @@
+; Moka Skill fabrication instructions. The companion sends numeric paths only.
+defvar(_mfab_version "1.3.6")
+defvar(_mfab_busy nil)
+defvar(_mfab_layer "BOARD GEOMETRY/DIMENSION")
+defvar(_mfab_helper nil)
+
+defun(mfab_normalize_board ()
+    let((name)
+        name = axlOSSlash(axlCurrentDesign())
+        unless(rexMatchp("\\.brd$" lowerCase(name)) name = strcat(name ".brd"))
+        unless(rexMatchp("^/" name) || rexMatchp("^[A-Za-z]:" name)
+            name = strcat(axlOSSlash(getWorkingDir()) "/" name))
+        name
+    )
+)
+
+defun(mfab_run (exe option base)
+    let((cmd result)
+        ; No design name, field content or chosen output path on the command line.
+        unless(rexMatchp("[%\"]" exe) || rexMatchp("[%\"]" base)
+            cmd = sprintf(nil "cmd /d /v:off /c \"\"%s\" %s \"%s\"\""
+                axlOSBackSlash(exe) option axlOSBackSlash(base))
+            result = errset(system(cmd) t)
+            result && car(result)==0
+        )
+    )
+)
+
+; Each table is (id width height paths); each path is (stroke point ...).
+defun(mfab_parse (port factor)
+    let((line words tables current paths points stroke)
+        while(gets(line port)
+            words = parseString(line " \t\r\n")
+            cond(
+                (equal(car(words) "T") && length(words)==4
+                    when(current
+                        tables = cons(append1(current reverse(paths)) tables))
+                    paths = nil
+                    current = list(atoi(cadr(words)) factor*atof(nth(2 words)) factor*atof(nth(3 words))))
+                (equal(car(words) "L") && current && length(words)>=6
+                    stroke = factor*atof(cadr(words))
+                    words = cddr(words)
+                    points = nil
+                    while(words
+                        points = cons(list(factor*atof(car(words)) factor*atof(cadr(words))) points)
+                        words = cddr(words))
+                    paths = cons(cons(stroke reverse(points)) paths))
+                (t error("Bad fabrication plan\n"))
+            )
+        )
+        when(current && paths tables = cons(append1(current reverse(paths)) tables))
+        reverse(tables)
+    )
+)
+
+defun(mfab_read (fileName)
+    let((port factor)
+        factor = axlMKSConvert(1.0 "mm" "design")
+        when(numberp(factor) && factor>0 && isFile(fileName)
+            port = infile(fileName)
+            when(port unwindProtect(mfab_parse(port factor) close(port))))
+    )
+)
+
+defun(mfab_pick (tab)
+    let((w h outline prompt)
+        w = cadr(tab)
+        h = nth(2 tab)
+        prompt = sprintf(nil "Moka | Pick lower left: %s (Cancel stops all)"
+            nth(car(tab) list("" "Fabrication notes" "Layer stackup" "Impedance")))
+        outline = axlPathStart(list(0:0 list(w 0) list(w h) list(0 h) 0:0))
+        axlClearDynamics()
+        unwindProtect(
+            progn(
+                axlAddSimpleMoveDynamics(0:0 outline "path" ?ref_point 0:0)
+                axlEnterPoint(?prompts list(prompt))
+            )
+            axlClearDynamics()
+        )
+    )
+)
+
+defun(mfab_draw (instances)
+    let((anchor points result count)
+        count = 0
+        foreach(instance instances
+            anchor = car(instance)
+            foreach(segment cdr(instance)
+                points = foreach(mapcar xy cdr(segment)
+                    list(car(anchor)+car(xy) cadr(anchor)+cadr(xy)))
+                result = axlDBCreateLine(points car(segment) _mfab_layer nil nil)
+                unless(result && car(result) error("Moka: could not create line\n"))
+                count = count+1
+            )
+        )
+        count>0
+    )
+)
+
+; Gather all anchors first. Cancellation cannot leave a partially drawn set.
+defun(mfab_place (tables)
+    let((remaining point instances mark success)
+        remaining = tables
+        while(remaining && (point = mfab_pick(car(remaining)))
+            instances = cons(cons(point nth(3 car(remaining))) instances)
+            remaining = cdr(remaining))
+        when(instances && !remaining
+            mark = axlDBTransactionStart()
+            when(mark
+                unwindProtect(
+                    when(mfab_draw(reverse(instances))
+                        success = axlDBTransactionCommit(mark))
+                    unless(success axlDBTransactionRollback(mark)))
+                when(success
+                    errset(axlVisibleLayer(_mfab_layer t) nil)
+                    errset(axlVisibleUpdate(nil) nil)
+                    errset(axlFlushDisplay() nil))
+            )
+        )
+        success
+    )
+)
+
+defun(mfab_execute (mode base)
+    let((exe board port tables)
+        exe = if(_mfab_helper then _mfab_helper else strcat(msi_install_dir() "/MokaFab.exe"))
+        board = mfab_normalize_board()
+        cond(
+            (!isFile(exe) axlUIConfirm("MokaFab.exe missing. Build/install the fabrication module."))
+            (!isFile(board) axlUIConfirm("Save this BRD first, then reopen Fabrication Instructions."))
+            (!axlLayerGet(_mfab_layer) axlUIConfirm("Missing BOARD GEOMETRY/DIMENSION layer."))
+            (!msi_export_native_tcf(strcat(base ".tcf") strcat(base ".log"))
+                axlUIConfirm("Cannot export Allegro technology file. No changes."))
+            (t
+                port = outfile(strcat(base ".board"))
+                unwindProtect(fprintf(port "%s\n" board) close(port))
+                cond(
+                    (!mfab_run(exe mode base) axlMsgPut("Moka: fabrication helper failed."))
+                    (!isFile(strcat(base ".plan")) axlMsgPut("Moka: cancelled."))
+                    (!(tables = mfab_read(strcat(base ".plan"))) axlUIConfirm("Cannot read drawing plan."))
+                    (!mfab_place(tables) axlMsgPut("Moka: cancelled. No tables placed."))
+                    (isFile(strcat(base ".dest")) && !mfab_run(exe "finish" base)
+                        axlUIConfirm("Tables placed. Excel export failed. Check write access or close the workbook."))
+                    (t axlUIConfirm("Moka: complete. Check the tables and save the BRD."))
+                )
+            )
+        )
+    )
+)
+
+defun(mfab_open (mode)
+    let((base paths)
+        unless(_mfab_busy
+            base = axlTempFile(t)
+            paths = foreach(mapcar suffix list("" ".board" ".tcf" ".log" ".plan" ".dest" ".xlsx")
+                strcat(base suffix))
+            _mfab_busy = t
+            unwindProtect(
+                unless(errset(mfab_execute(mode base) t)
+                    axlUIConfirm("Moka: fabrication error. Check the command window."))
+                progn(_mfab_busy=nil msi_cleanup_paths(paths)))
+        )
+    )
+)
+defun(mfab_all () mfab_open("0"))
+defun(mfab_notes () mfab_open("1"))
+defun(mfab_stack () mfab_open("2"))
+defun(mfab_impedance () mfab_open("3"))
+when(isCallable('axlCmdRegister)
+    axlCmdRegister("moka_fabrication" 'mfab_all ?cmdType "interactive")
+    axlCmdRegister("moka_fab_notes" 'mfab_notes ?cmdType "interactive")
+    axlCmdRegister("moka_stackup_table" 'mfab_stack ?cmdType "interactive")
+    axlCmdRegister("moka_impedance_table" 'mfab_impedance ?cmdType "interactive")
+)

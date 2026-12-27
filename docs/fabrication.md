@@ -1,0 +1,56 @@
+# 制板说明
+
+## 放置叠层表
+
+1. 在已保存的 BRD 副本中，选择 **Moka skill → 制板说明 → 叠层表**，或在命令窗口输入 `moka_stackup_table`。
+2. 从 TOP 到 BOTTOM 核对铜层、介质、材料、厚度和 Dk。成品板厚可单独填写，与加工要求页同步。请按板厂资料确认 PP 和 CORE，只有 FR-4 等通用材料名时，工具保留“介质”。
+3. 选择“放置到板内”，或选“放置并导出 Excel”并指定目标路径。移动外框，在 `BOARD GEOMETRY/DIMENSION` 层点选表格左下角。核对后自行保存 BRD。
+
+| 命令 | 打开的页面和默认输出 |
+|---|---|
+| `moka_fabrication` | 完整制板说明，预选加工要求和层压结构 |
+| `moka_fab_notes` | 加工要求 |
+| `moka_stackup_table` | 叠层表 |
+| `moka_impedance_table` | 阻抗要求 |
+
+## 核对和更新
+
+- 制板说明只生成图纸和工作簿。在窗口中编辑数值不会修改 Allegro Cross-section 或 Constraint Manager。
+- 每次打开窗口读取当前技术文件。保存设置或确认输出时在板文件旁写入 `<设计名>.brd.moka-fab.xml`。移动设计时请一起移动。取消点选会保留已保存的设置。
+- “查看差异”比较上次读取和本次打开时的板内数据。“读取 Allegro 设置”经确认后恢复本次板内快照，保留加工要求和手工阻抗行，重新核对并勾选板内规则。
+- 厚度用 mm，线宽与线距用 mil。成品板厚取自填写值，不能用介质和铜厚的总和代替。叠层行来自 TOP 至 BOTTOM 之间的技术文件数据，不合并相邻介质。
+- 阻抗候选按 Physical CSet 和铜层列出。宽度来自 MIN_LINE_WIDTH，间距来自 DIFFP_PRIMARY_GAP，正间距仅提示差分。目标优先读取可解析的 TARGET_IMPEDANCE，或识别名称中的 50ohm 等标记。公差识别 IMPEDANCE_TOLERANCE 或名称中的百分比。REFERENCE_LAYER 只有与实际铜层名称匹配时才填入。各版本技术文件的字段可能不同，未能确定的项需手动核对。该功能不计算阻抗，也不推定实际回流面。
+- 阻抗行默认不选。勾选前确认类型、走线层、目标、线宽、差分线距、公差和参考层，可添加或删除手工行。单线和差分在同一张表中分组。
+- 按加工要求、层压结构、阻抗要求顺序为所选表格点选位置。收齐所有锚点后一次写入。取消选点不会写入表格或替换 Excel 文件。表格由网格线及文字轮廓线组成。再次放置会新增图形，请自行处理旧表。布置完成后检查图形和出图比例，再保存 BRD。
+- Excel 默认保存在板文件旁，名称为“印制板名称_制板说明.xlsx”。若最终写入失败，已放置的图形仍保留。
+
+## 构建与验证
+
+现有安装包不含本分支的新增命令。按仓库说明运行 `installer/Build-Installer.ps1` 构建新版安装包。也可在仓库根目录通过 Windows PowerShell 编译独立模块，配合已安装的 1.3.6 测试。
+
+```powershell
+$csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+$files = @("MokaStackupBridge.cs","FabData.cs","FabOutput.cs","MokaFab.cs") | ForEach-Object { Join-Path 'src\runtime' $_ }
+& $csc /nologo /target:winexe /main:MokaFab /codepage:65001 /r:System.IO.Compression.dll /out:MokaFab.exe @files
+```
+
+在已加载 MokaSkill 的 Allegro 命令窗口依次运行下列命令，路径替换为实际仓库目录。临时加载仅注册命令，重启后失效。
+
+```lisp
+skill load("D:/GitHub/MokaSkill/src/moka_fabrication.il")
+skill _mfab_helper="D:/GitHub/MokaSkill/MokaFab.exe"
+moka_stackup_table
+```
+
+在独立的临时测试目录中放入从 Cadence 示例板导出的 test.tcf。以下示例从仓库根目录运行编译命令，然后进入临时目录执行测试。测试会写入 test.xlsx、test.plan 和 test.xml，勿使用生产文件。模拟测试仅限独立的 cnskill 进程。
+
+```powershell
+& $csc /nologo /target:exe /main:FabSmoke /codepage:65001 /r:System.IO.Compression.dll /out:FabSmoke.exe @files tests\FabSmoke.cs
+$root = (Get-Location).Path
+Set-Location $testDir  # 预先将 $testDir 设为独立测试目录
+& "$root\FabSmoke.exe" test
+Copy-Item "$root\src\moka_fabrication.il" .
+cnskill -nongraph "$root\tests\fabrication_mock.il"
+```
+
+发布前在有许可证的 PCB Editor 中用测试板验证两种设计单位、左下角跟随、取消、保存重开、规则变化以及真实出图结果。
