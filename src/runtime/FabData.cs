@@ -23,6 +23,9 @@ internal static partial class MokaStackupBridge
         var src=all.GetRange(first,last-first+1);
         var baseline=live.Tables[1].Rows;
         var rows=doc.Tables[1].Rows;
+        foreach(DataRow row in rows)
+            if(row.ItemArray.Take(6).Any(v=>!FabData.Printable(v.ToString())))
+                throw new Exception("Use English ASCII text in the stackup before importing.");
         if(src.Count!=baseline.Count || copper.Count<2 || rows.Count<3 ||
             !FabData.Baseline(doc).SequenceEqual(FabData.Baseline(live)))
             throw new Exception("叠层结构不匹配，请重新读取。");
@@ -47,8 +50,8 @@ internal static partial class MokaStackupBridge
                 throw new Exception("仅支持相邻铜层之间的普通介质。");
             string mat=r[3].ToString().Trim();
             if(mat=="" || !FabData.Positive(r[4]) || !FabData.Positive(r[5]) ||
-                !new[]{"PP","CORE","介质"}.Contains(r[2].ToString().Trim().ToUpperInvariant()))
-                throw new Exception("请补齐第 "+(group+1)+" 个层间的类型（PP、CORE 或介质）、材料、厚度和 Dk。");
+                !new[]{"PP","CORE","DIELECTRIC"}.Contains(r[2].ToString().Trim().ToUpperInvariant()))
+                throw new Exception("请补齐第 "+(group+1)+" 个层间的类型（PP、CORE 或 DIELECTRIC）、材料、厚度和 Dk。");
             var copy=(XmlElement)node.CloneNode(true);
             if(name=="" && node.LocalName=="layer") {
                 int serial=1;
@@ -130,14 +133,49 @@ internal static partial class MokaStackupBridge
             }
         }
         FabData.Snapshot(data);
+        FabData.Normalize(data);
         return data;
     }
 }
 
 internal static class FabData
 {
-    internal static readonly string[] Names = {"加工要求","层压结构","阻抗要求"};
+    internal static readonly string[] Names = {"Fabrication Notes","Layer Stackup","Impedance"};
     internal static readonly string[] Fields = {"印制板名称","版本","成品板厚 (mm)","板厚公差","板材","阻焊","表面处理","过孔工艺","丝印","其他说明"};
+    // Retain the legacy XML keys for existing board settings.
+    internal static readonly string[][] Headers={
+        new[]{"Item","Requirement"},
+        new[]{"Layer No.","Layer Name","Type","Material","Thickness (mm)","Dk","Origin"},
+        new[]{"Use","Type","Rule","Layer","Target (ohm)","Width (mil)","Gap (mil)","Tolerance","Reference","Source"}};
+    internal static readonly string[] Items={"Board Name","Revision","Finished Thickness (mm)","Thickness Tolerance","Laminate","Solder Mask","Surface Finish","Via Process","Legend","Notes"};
+    internal static string English(string value)
+    {
+        return value.Replace("±","+/-").Replace("Ω","ohm").Replace("µ","u").Replace("μ","u").Replace("°"," deg");
+    }
+    internal static bool Printable(string value) {return value.All(c=>c>=32 && c<=126);}
+    internal static void CheckSheet(FabSheet s)
+    {
+        for(int i=0;i<s.Rows.Count;i++)
+        for(int j=0;j<s.Rows[i].Length;j++)
+            if(!Printable(s.Rows[i][j])) throw new InvalidDataException(s.Name+" / row "+(i+1)+", column "+(j+1)+": use English letters, numbers and ASCII punctuation only.");
+    }
+    internal static void Normalize(DataSet d)
+    {
+        foreach(DataRow r in d.Tables[1].Rows) {
+            string v=r[2].ToString();
+            if(v=="信号铜") r[2]="SIGNAL";
+            if(v=="平面铜") r[2]="PLANE";
+            if(v=="介质") r[2]="DIELECTRIC";
+        }
+        foreach(DataRow r in d.Tables[2].Rows) {
+            if(r[1].ToString()=="单线") r[1]="Single";
+            if(r[1].ToString()=="差分") r[1]="Differential";
+            if(r[9].ToString()=="板内") r[9]="Board";
+            if(r[9].ToString()=="手工") r[9]="Manual";
+            r[7]=English(r[7].ToString());
+        }
+        d.Tables[0].Rows[3][1]=English(d.Tables[0].Rows[3][1].ToString());
+    }
     internal static string Fmt(double v) { return v.ToString("0.######",CultureInfo.InvariantCulture); }
     internal static DataSet Blank(string name)
     {
@@ -165,7 +203,7 @@ internal static class FabData
     }
     internal static void Refresh(DataSet d, DataSet live)
     {
-        var manual = d.Tables["Rules"].Rows.Cast<DataRow>().Where(r=>r[9].ToString()=="手工").Select(r=>r.ItemArray).ToList();
+        var manual = d.Tables["Rules"].Rows.Cast<DataRow>().Where(r=>r[9].ToString()=="Manual").Select(r=>r.ItemArray).ToList();
         foreach(var key in new[]{"Layers","Rules","Original"}) {
             var t = d.Tables[key]; t.Clear();
             foreach(DataRow r in live.Tables[key].Rows) t.Rows.Add(r.ItemArray);
@@ -187,6 +225,7 @@ internal static class FabData
             d.ReadXml(xr,XmlReadMode.IgnoreSchema);
         if(!d.Tables[0].Rows.Cast<DataRow>().Select(r=>r[0].ToString()).SequenceEqual(Fields))
             throw new InvalidDataException("制板说明文件字段不完整");
+        Normalize(d);
         return d;
     }
     internal static bool Positive(object value)
@@ -203,11 +242,11 @@ internal static class FabData
         if((mask&1)!=0) {
             var s = new FabSheet(0,""); sheets.Add(s);
             s.Header(notes,0,2);
-            foreach(DataRow r in notes.Rows) s.Add(r,0,2);
+            for(int i=0;i<notes.Rows.Count;i++) s.Rows.Add(new[]{Items[i],notes.Rows[i][1].ToString().Trim()});
         }
         if((mask&2)!=0) {
             if(stack.Rows.Count==0) throw new Exception("没有叠层数据。");
-            var s=new FabSheet(1,thickness=="" ? "" : "    成品板厚 "+thickness+" mm  "+notes.Rows[3][1]);
+            var s=new FabSheet(1,thickness=="" ? "" : "  -  Finished Thickness: "+thickness+" mm  "+notes.Rows[3][1]);
             sheets.Add(s); s.Header(stack,0,6);
             foreach(DataRow r in stack.Rows) {
                 if(!Positive(r[4])) throw new Exception("请检查叠层厚度 (mm)  "+r[1]);
@@ -216,23 +255,24 @@ internal static class FabData
         }
         if((mask&4)!=0) {
             var s=new FabSheet(2,""); sheets.Add(s);
-            if(rules.Rows.Cast<DataRow>().Any(r=>true.Equals(r[0]) && !new[]{"单线","差分"}.Contains(r[1].ToString())))
+            if(rules.Rows.Cast<DataRow>().Any(r=>true.Equals(r[0]) && !new[]{"Single","Differential"}.Contains(r[1].ToString())))
                 throw new Exception("请为选中行指定单线或差分类型。");
-            foreach(string kind in new[]{"单线","差分"}) {
+            foreach(string kind in new[]{"Single","Differential"}) {
                 var selected=rules.Rows.Cast<DataRow>().Where(r=>true.Equals(r[0]) && r[1].ToString()==kind).ToList();
                 if(selected.Count==0) continue;
                 s.Header(rules,1,8);
                 foreach(var r in selected) {
-                    if(!Positive(r[4]) || !Positive(r[5]) || (kind=="差分"&&!Positive(r[6])) ||
+                    if(!Positive(r[4]) || !Positive(r[5]) || (kind=="Differential"&&!Positive(r[6])) ||
                        new[]{3,7,8}.Any(i=>String.IsNullOrWhiteSpace(r[i].ToString())))
                         throw new Exception("请补全选中行的走线层、目标、线宽、差分线距、公差和参考层。  "+r[2]+"  "+r[3]);
-                    if(kind=="单线" && !String.IsNullOrWhiteSpace(r[6].ToString())) throw new Exception("单线项目请清空线距。");
+                    if(kind=="Single" && !String.IsNullOrWhiteSpace(r[6].ToString())) throw new Exception("单线项目请清空线距。");
                     s.Add(r,1,8);
                 }
             }
             if(s.Rows.Count==0) throw new Exception("请勾选阻抗行，或取消输出阻抗要求。");
         }
         if(sheets.Count==0) throw new Exception("请选择输出内容。");
+        foreach(var sheet in sheets) CheckSheet(sheet);
         return sheets;
     }
 }
@@ -247,7 +287,7 @@ internal class FabSheet
     }
     internal void Header(DataTable t,int start,int count) {
         Heads.Add(Rows.Count);
-        Rows.Add(t.Columns.Cast<DataColumn>().Skip(start).Take(count).Select(c=>c.ColumnName).ToArray());
+        Rows.Add(FabData.Headers[t.DataSet.Tables.IndexOf(t)].Skip(start).Take(count).ToArray());
     }
     internal void Add(DataRow r,int start,int count) {
         Rows.Add(r.ItemArray.Skip(start).Take(count).Select(x=>Regex.Replace(x.ToString(),@"[\r\n\t]+"," ").Trim()).ToArray());

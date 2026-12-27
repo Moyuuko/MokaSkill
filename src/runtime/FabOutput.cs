@@ -1,8 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Drawing;
-using System.Drawing.Drawing2D;
 using System.IO;
 using System.IO.Compression;
 using System.Security;
@@ -37,7 +35,7 @@ internal static class FabOutput
             string book="<workbook xmlns='"+NS+"' xmlns:r='"+Rel+"'><sheets>";
             Put(zip,"_rels/.rels",Rels+"<Relationship Id='rId1' Type='"+Rel+"/officeDocument' Target='xl/workbook.xml'/></Relationships>");
             Put(zip,"xl/styles.xml","<styleSheet xmlns='"+NS+@"'>
-<fonts count='2'><font><sz val='11'/><name val='Microsoft YaHei'/></font><font><b/><color rgb='FFFFFFFF'/><sz val='11'/><name val='Microsoft YaHei'/></font></fonts>
+<fonts count='2'><font><sz val='11'/><name val='Arial'/></font><font><b/><color rgb='FFFFFFFF'/><sz val='11'/><name val='Arial'/></font></fonts>
 <fills count='4'><fill><patternFill patternType='none'/></fill><fill><patternFill patternType='gray125'/></fill>
 <fill><patternFill patternType='solid'><fgColor rgb='FF16354D'/></patternFill></fill><fill><patternFill patternType='solid'><fgColor rgb='FF006E70'/></patternFill></fill></fills>
 <borders count='2'><border/><border><left style='thin'/><right style='thin'/><top style='thin'/><bottom style='thin'/></border></borders>
@@ -77,100 +75,40 @@ internal static class FabOutput
         }
     }
 
-    // Numeric paths only, in mm. SKILL never evaluates file contents.
-    static void Line(TextWriter w, double x, double y, double xx, double yy)
+    // X and Y are character pitches and text heights. Allegro supplies both
+    // from the selected board text block. Grid stroke alone is in mm.
+    static void Line(TextWriter w,double x,double y,double xx,double yy)
     {
         w.WriteLine("L 0.075 {0:F4} {1:F4} {2:F4} {3:F4}",x,y,xx,yy);
     }
-    static bool Contains(List<PointF> ring, PointF p)
-    {
-        bool inside=false;
-        var a=ring.Last();
-        foreach(var b in ring)
-        {
-            if((a.Y>p.Y)!=(b.Y>p.Y) && p.X<a.X+(p.Y-a.Y)*(b.X-a.X)/(b.Y-a.Y)) inside=!inside;
-            a=b;
-        }
-        return inside;
-    }
-
-    static void Glyphs(TextWriter w,GraphicsPath path,double cx,double cy,double scale,bool outline)
-    {
-        if(path.PointCount==0) return;
-        var box=path.GetBounds();
-        path.Flatten(null,0.8f);
-        var pts=path.PathPoints; var types=path.PathTypes;
-        var rings=new List<List<PointF>>();
-        var ring=new List<PointF>();
-        for(int i=0;i<pts.Length;i++)
-        {
-            if((types[i]&7)==0) ring=new List<PointF>();
-            if(ring.Count==0 || ring.Last()!=pts[i]) ring.Add(pts[i]);
-            if((types[i]&128)==0) continue;
-            if(ring.Last()==ring[0]) ring.RemoveAt(ring.Count-1);
-            if(ring.Count>=3) rings.Add(ring);
-        }
-        Action<string,List<PointF>> write=(kind,points)=>{
-            w.Write(kind);
-            foreach(var p in points.Concat(points.Take(1)))
-                w.Write(" {0:F4} {1:F4}",cx+(p.X-box.X-box.Width/2)*scale,cy-(p.Y-box.Y-box.Height/2)*scale);
-            w.WriteLine();
-        };
-        if(outline) { foreach(var r in rings) write("L 0.08",r); return; }
-        // Even nesting depth is ink. Preserve the counters in 0, 8 and Chinese glyphs.
-        int[] depth=rings.Select(r=>rings.Count(q=>q!=r && Contains(q,r[0]))).ToArray();
-        for(int i=0;i<rings.Count;i++)
-        {
-            if(depth[i]%2!=0) continue;
-            write("F 0",rings[i]);
-            for(int j=0;j<rings.Count;j++)
-                if(depth[j]==depth[i]+1 && Contains(rings[i],rings[j][0])) write("H 0",rings[j]);
-        }
-    }
-    internal static void Plan(List<FabSheet> sheets,string path,double height=1.5,bool bold=false,bool outline=false)
+    internal static void Plan(List<FabSheet> sheets,string path,int block=1)
     {
         using(var w=new StreamWriter(path,false,Encoding.ASCII))
-        using(var font=new FontFamily("Microsoft YaHei"))
-        using(var format=StringFormat.GenericTypographic)
         foreach(var s in sheets)
         {
-            double f=height/76.0, h=height*2.15;
-            var cols=new double[s.Rows[1].Length];
-            var cells=new List<GraphicsPath>();
-            try
+            FabData.CheckSheet(s);
+            var cols=Enumerable.Range(0,s.Rows[1].Length)
+                .Select(c=>s.Rows.Skip(1).Max(r=>r[c].Length)+2.0).ToArray();
+            double total=Math.Max(s.Rows[0][0].Length+2,cols.Sum());
+            double extra=(total-cols.Sum())/cols.Length;
+            const double h=2.2;
+            double top=h*s.Rows.Count;
+            w.WriteLine("T {0} {1:F4} {2:F4} {3}",Array.IndexOf(FabData.Names,s.Name)+1,total,top,block);
+            for(int r=0;r<=s.Rows.Count;r++) Line(w,0,r*h,total,r*h);
+            Line(w,0,0,0,top); Line(w,total,0,total,top);
+            double left=0;
+            for(int c=0;c<cols.Length-1;c++) { left+=cols[c]+extra; Line(w,left,0,left,top-h); }
+            for(int r=0;r<s.Rows.Count;r++)
             {
-                double minWidth=0;
-                for(int r=0;r<s.Rows.Count;r++)
+                left=0;
                 for(int c=0;c<s.Rows[r].Length;c++)
                 {
-                    var g=new GraphicsPath(); cells.Add(g);
+                    double cw=r==0?total:cols[c]+extra;
                     string value=s.Rows[r][c];
-                    if(!String.IsNullOrWhiteSpace(value))
-                        g.AddString(value,font,(int)(bold || r==0 || s.Heads.Contains(r)?FontStyle.Bold:FontStyle.Regular),100,PointF.Empty,format);
-                    double width=(g.PointCount==0?0:g.GetBounds().Width)*f;
-                    if(r==0) minWidth=width*1.2+2*height;
-                    else cols[c]=Math.Max(cols[c],width+height*1.35);
-                }
-                double total=Math.Max(minWidth,cols.Sum()), top=h*s.Rows.Count;
-                double extra=(total-cols.Sum())/cols.Length;
-                w.WriteLine("T {0} {1:F4} {2:F4}",Array.IndexOf(FabData.Names,s.Name)+1,total,top);
-                for(int r=0;r<=s.Rows.Count;r++) Line(w,0,r*h,total,r*h);
-                Line(w,0,0,0,top); Line(w,total,0,total,top);
-                double left=0;
-                for(int c=0;c<cols.Length-1;c++) { left+=cols[c]+extra; Line(w,left,0,left,top-h); }
-                int k=0;
-                for(int r=0;r<s.Rows.Count;r++)
-                {
-                    left=0;
-                    for(int c=0;c<s.Rows[r].Length;c++)
-                    {
-                        double cw=r==0?total:cols[c]+extra;
-                        Glyphs(w,cells[k++],left+cw/2,top-h*(r+0.5),r==0?f*1.2:f,outline);
-                        left+=cw;
-                    }
+                    if(value.Length!=0) w.WriteLine("X {0:F4} {1:F4} {2}",left+cw/2,top-h*(r+0.5)-0.5,value);
+                    left+=cw;
                 }
             }
-            finally { foreach(var g in cells) g.Dispose(); }
         }
     }
 }

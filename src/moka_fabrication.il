@@ -1,4 +1,4 @@
-; Moka Skill fabrication instructions. The companion sends numeric paths only.
+; Moka Skill fabrication instructions. Native Allegro text and grid lines.
 defvar(_mfab_version "1.3.6")
 defvar(_mfab_busy nil)
 defvar(_mfab_layer "BOARD GEOMETRY/DIMENSION")
@@ -26,34 +26,37 @@ defun(mfab_run (exe option base)
     )
 )
 
-; Each table is (id width height paths); paths are (stroke point ...) or (fill outer hole ...).
+; Plan data is never evaluated. Each X record holds one plain text cell.
+defun(mfab_metrics (block)
+    let((spec)
+        spec = axlGetParam(strcat("paramTextBlock:" block))
+        unless(spec && spec->width>0 && spec->height>0
+            error("Moka: invalid Text Block %s. Try block 1.\n" block))
+        list(spec->width+max(0.0 spec->charSpace) spec->height)
+    )
+)
+
 defun(mfab_parse (port factor)
-    let((line words tables current paths points stroke kind)
+    let((line words tables current paths block size dx dy value)
         while(gets(line port)
             words = parseString(line " \t\r\n")
             cond(
-                (equal(car(words) "T") && length(words)==4
-                    when(current
-                        tables = cons(append1(current reverse(paths)) tables))
+                (equal(car(words) "T") && length(words)==5
+                    when(current tables = cons(append1(current reverse(paths)) tables))
                     paths = nil
-                    current = list(atoi(cadr(words)) factor*atof(nth(2 words)) factor*atof(nth(3 words))))
-                (member(car(words) '("L" "F" "H")) && current && length(words)>=6
-                    kind = car(words)
-                    stroke = factor*atof(cadr(words))
-                    words = cddr(words)
-                    points = nil
-                    while(words
-                        points = cons(list(factor*atof(car(words)) factor*atof(cadr(words))) points)
-                        words = cddr(words))
-                    points = reverse(points)
-                    cond(
-                        (equal(kind "L") paths = cons(cons(stroke points) paths))
-                        (length(points)<4 || !equal(car(points) car(last(points)))
-                            error("Open fabrication contour\n"))
-                        (equal(kind "F") paths = cons(list('fill points) paths))
-                        (caar(paths)=='fill paths = cons(append1(car(paths) points) cdr(paths)))
-                        (t error("Orphan fabrication hole\n"))))
-                (t error("Bad fabrication plan\n"))
+                    block = nth(4 words)
+                    size = mfab_metrics(block)
+                    dx = car(size)
+                    dy = cadr(size)
+                    current = list(atoi(cadr(words)) dx*atof(nth(2 words)) dy*atof(nth(3 words))))
+                (equal(car(words) "L") && current && length(words)==6
+                    paths = cons(list(factor*atof(cadr(words))
+                        list(dx*atof(nth(2 words)) dy*atof(nth(3 words)))
+                        list(dx*atof(nth(4 words)) dy*atof(nth(5 words)))) paths))
+                (equal(car(words) "X") && current && length(words)>=4
+                    value = car(parseString(substring(line 5+strlen(cadr(words))+strlen(nth(2 words))) "\r\n"))
+                    paths = cons(list('label list(dx*atof(cadr(words)) dy*atof(nth(2 words))) block value) paths))
+                (t error("Bad fabrication plan. Use the matching MokaFab.exe and SKILL file.\n"))
             )
         )
         when(current && paths tables = cons(append1(current reverse(paths)) tables))
@@ -61,7 +64,7 @@ defun(mfab_parse (port factor)
     )
 )
 
-; Plans are always in mm. The database API returns (unitName accuracy).
+; The grid stroke is in mm. The database API returns (unitName accuracy).
 ; Do not rely on site-specific aliases in the MKS units environment.
 defun(mfab_units_per_mm ()
     let((spec unit)
@@ -107,34 +110,22 @@ defun(mfab_pick (tab)
     )
 )
 
-defun(mfab_offset (anchor points)
-    foreach(mapcar xy points
-        list(car(anchor)+car(xy) cadr(anchor)+cadr(xy)))
-)
-
-defun(mfab_fill (anchor rings)
-    let((shape closed)
-        shape = axlDBCreateOpenShape(axlPathStart(mfab_offset(anchor car(rings)) 0.0) t _mfab_layer)
-        unless(shape error("Moka: shape failed, try outline mode.\n"))
-        unwindProtect(
-            foreach(hole cdr(rings)
-                unless(axlDBCreateVoid(shape axlPathStart(mfab_offset(anchor hole) 0.0))
-                    error("Moka: void failed, try outline mode.\n")))
-            closed = axlDBCreateCloseShape(shape))
-        unless(closed error("Moka: close failed, try outline mode.\n"))
-    )
-)
-
 defun(mfab_draw (instances)
-    let((anchor points result count)
+    let((anchor points result count xy orientation)
         count = 0
         foreach(instance instances
             anchor = car(instance)
             foreach(segment cdr(instance)
-                if(car(segment)=='fill then
-                    mfab_fill(anchor cdr(segment))
+                if(car(segment)=='label then
+                    xy = cadr(segment)
+                    orientation = make_axlTextOrientation(?textBlock nth(2 segment)
+                        ?rotation 0.0 ?mirrored nil ?justify "center")
+                    result = axlDBCreateText(nth(3 segment)
+                        list(car(anchor)+car(xy) cadr(anchor)+cadr(xy)) orientation _mfab_layer nil)
+                    unless(result && car(result) error("Moka: could not create native text\n"))
                 else
-                    points = mfab_offset(anchor cdr(segment))
+                    points = foreach(mapcar pt cdr(segment)
+                        list(car(anchor)+car(pt) cadr(anchor)+cadr(pt)))
                     result = axlDBCreateLine(points car(segment) _mfab_layer nil nil)
                     unless(result && car(result) error("Moka: could not create line\n")))
                 count = count+1
@@ -197,7 +188,6 @@ defun(mfab_execute (mode base)
         cond(
             (!isFile(exe) axlUIConfirm("MokaFab.exe missing. Build/install the fabrication module."))
             (!isFile(board) axlUIConfirm("Save this BRD first, then reopen Fabrication Instructions."))
-            (!axlLayerGet(_mfab_layer) axlUIConfirm("Missing BOARD GEOMETRY/DIMENSION layer."))
             (!mfab_tech(strcat(base ".tcf") strcat(base ".log") nil)
                 axlUIConfirm("Cannot export Allegro technology file. No changes."))
             (t
@@ -212,6 +202,7 @@ defun(mfab_execute (mode base)
                             axlUIConfirm("Import failed. Check the board and the backup TCF before saving.")))
                     (!isFile(strcat(base ".plan")) axlMsgPut("Moka: cancelled."))
                     (!(tables = mfab_read(strcat(base ".plan"))) axlUIConfirm("Cannot read drawing plan."))
+                    (!axlLayerGet(_mfab_layer) axlUIConfirm("Missing BOARD GEOMETRY/DIMENSION layer. No tables placed."))
                     (!mfab_place(tables) axlMsgPut("Moka: cancelled. No tables placed."))
                     (isFile(strcat(base ".dest")) && !mfab_run(exe "finish" base)
                         axlUIConfirm("Tables placed. Excel export failed. Check write access or close the workbook."))
