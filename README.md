@@ -1,21 +1,11 @@
 # Moka Skill v1.3.6.1
 
-**[下载 Moka Skill v1.3.6.1 安装包（Windows EXE）](https://github.com/IMFatCatFat/MokaSkill/raw/refs/heads/release/1.3.6.1/dist/MokaSkill_Setup_v1.3.6.1.exe)**
+[下载 MokaSkill_Setup_v1.3.6.1.exe](https://github.com/IMFatCatFat/MokaSkill/raw/refs/heads/release/1.3.6.1/dist/MokaSkill_Setup_v1.3.6.1.exe)
 
-关闭 Allegro，运行安装包，选择包含 `pcbenv` 的用户目录（通常为 `SPB_Data`），完成后重新打开 Allegro。升级前请备份 `pcbenv` 和自定义标识。
+## v1.3.6.1 新增功能
 
-安装包未签名。Windows 7 SP1 需安装 .NET Framework 4.6.2 或更高的兼容版本。尚未在 Windows 7、Allegro 16.6 和 17.2 上实机验证。
-
-## 本版新增功能
-
-- 制板说明和英文叠层表使用原生 Text，支持介质编辑、三表放置和 Excel 导出。物理写回请使用 BRD 副本。详情见 [制板说明](docs/fabrication.md)。
-- PCB 标识新增中文字符，可选字体、字高、旋转和镜像，生成带字孔的 Shape。
-
-## 原版说明
-
-v1.3.6 修复 Allegro 17.4+ 高分屏 2x 图标分支未触发、`MokaImageBridge` 多层嵌套/细框轮廓层级错位与 SVG 圆角矩形丢失、走线分析器误清用户网络颜色、`moka_info` 覆盖 Find 过滤器等问题；优化高点数轮廓自交检测至 $O(N)$ 与流式安全持久化，为「导入图片」支持自定义标识名称与自动取文件名，并将 C# 运行时桥接编译、自检与版本校验纳入 `Build-Installer.ps1` 全链路打包。v1.3.5 修复导入图形的放置/保存/删除报错与压缩 SVG 导入；v1.3.3 为 PCB 标识放置新增 **导入图片** 功能（PNG/JPG/BMP/GIF/TIFF/SVG 矢量化与持久化）。
-
-v1.1 已测试通过。Anti-Pad 的“放置层”新增 `All`，在 `ROUTE KEEPOUT/ALL` 创建全层生效的图形；读取 Via/Pin 轮廓时使用开始选择时的活动 ETCH 层，若无活动 ETCH 层则使用叠层中的首个 ETCH 层。
+- **制板说明**：支持放置加工要求、叠层表和阻抗表并导出 Excel。叠层表支持增删、复制和编辑 PP、CORE，板上文字使用 Allegro 原生 Text。
+- **PCB 标识**：新增中文字符输入，支持字体、字高、加粗、旋转和镜像，可将文字转换为实心 Shape。
 
 MokaSkill 是 Allegro的 SKILL 工具。
 
