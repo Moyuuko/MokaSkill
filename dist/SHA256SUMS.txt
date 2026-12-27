@@ -1,1 +1,2 @@
 52d033e1a5a3a063525cadb1eaeabacae5d7876341eae864738e0f8b2555d4d7  MokaSkill_Setup_v1.3.6.1.exe
+a62db7fc0f5690bf06c69077a593cfe051c0fcf99384c8c33dfb5cde605c01f1  MokaSkill_Setup_v1.3.6.1_Inno.exe

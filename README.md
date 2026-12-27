@@ -1,5 +1,9 @@
 # Moka Skill v1.3.6.1
 
+[下载 Inno Setup 7 安装版](https://github.com/IMFatCatFat/MokaSkill/raw/refs/heads/release/1.3.6.1/dist/MokaSkill_Setup_v1.3.6.1_Inno.exe)，通过 Windows 已安装的应用卸载。两种安装程序任选一个，切换前先备份 pcbenv、用户标识和自定义设置并卸载旧版。
+
+### 备用单文件版
+
 [下载 MokaSkill_Setup_v1.3.6.1.exe](https://github.com/IMFatCatFat/MokaSkill/raw/refs/heads/release/1.3.6.1/dist/MokaSkill_Setup_v1.3.6.1.exe)
 
 关闭 Allegro，运行安装程序，选择实际的 Allegro HOME（通常为含 pcbenv 的 SPB_Data）。完成后重启 Allegro。再次运行同一 EXE 可以修复或卸载此版。已有旧版时建议先备份 pcbenv 和自定义标识。安装包未签名，Windows 7 SP1 需要 .NET Framework 4.6.2 或更高兼容版本。未在 Win7、16.6 和 17.2 实机验证。
