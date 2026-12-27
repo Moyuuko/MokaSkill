@@ -2,7 +2,33 @@
 ; Never redefine Allegro functions inside PCB Editor.
 when(isCallable('axlDBCreateLine) error("Use standalone cnskill only!\n"))
 load("moka_fabrication.il")
-defun(axlMKSConvert (value src dst) value/0.0254)
+defun(axlDBGetDesignUnits () mockUnits)
+defun(mfab_check_units ()
+    let((ref row frame k path source)
+        mockUnits=list("millimeters" 3)
+        ref=car(mfab_read("test.plan"))
+        foreach(row list(list("MM" 1.0) list("millimeters" 1.0) list("MILS" 1000.0/25.4)
+                         list("mil" 1000.0/25.4) list("inches" 1.0/25.4)
+                         list("microns" 1000.0) list("centimeters" 0.1))
+            mockUnits=list(car(row) 4)
+            k=cadr(row)
+            frame=car(mfab_read("test.plan"))
+            path=car(nth(3 frame))
+            source=car(nth(3 ref))
+            unless(abs(cadr(frame)/k-cadr(ref))<0.000001 &&
+                   abs(nth(2 frame)/k-nth(2 ref))<0.000001 &&
+                   abs(car(path)/k-car(source))<0.000001 &&
+                   abs(car(nth(2 path))/k-car(nth(2 source)))<0.000001
+                   error("bad drawing scale: %L\n" row))
+            printf("PASS %s width=%L stroke=%L\n" car(row) cadr(frame) car(path)))
+        mockUnits=list("unknown" 2)
+        when(errset(mfab_read("test.plan") nil) error("unknown units allowed\n"))
+        mockUnits=nil
+        when(errset(mfab_read("test.plan") nil) error("missing units allowed\n"))
+        mockUnits=list("mils" 2)
+    )
+)
+mfab_check_units()
 defun(axlPathStart (pts) pts)
 defun(axlClearDynamics () t)
 defun(axlAddSimpleMoveDynamics (pt outline kind @key ref_point)

@@ -53,9 +53,28 @@ defun(mfab_parse (port factor)
     )
 )
 
+; Plans are always in mm. The database API returns (unitName accuracy).
+; Do not rely on site-specific aliases in the MKS units environment.
+defun(mfab_units_per_mm ()
+    let((spec unit)
+        spec = axlDBGetDesignUnits()
+        unit = if(spec && stringp(car(spec)) then lowerCase(car(spec)) else "")
+        cond(
+            (member(unit '("mm" "millimeter" "millimeters" "millimetre" "millimetres")) 1.0)
+            (member(unit '("mil" "mils" "thou")) 1.0/0.0254)
+            (member(unit '("in" "inch" "inches")) 1.0/25.4)
+            (member(unit '("um" "micron" "microns" "micrometer" "micrometers")) 1000.0)
+            (member(unit '("cm" "centimeter" "centimeters")) 0.1)
+            (t nil)
+        )
+    )
+)
+
 defun(mfab_read (fileName)
     let((port factor)
-        factor = axlMKSConvert(1.0 "mm" "design")
+        factor = mfab_units_per_mm()
+        unless(factor
+            error("Moka: cannot determine drawing units (%L). Placement stopped.\n" axlDBGetDesignUnits()))
         when(numberp(factor) && factor>0 && isFile(fileName)
             port = infile(fileName)
             when(port unwindProtect(mfab_parse(port factor) close(port))))
