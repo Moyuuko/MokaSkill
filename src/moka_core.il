@@ -1,12 +1,12 @@
 ; ==============================================================================
 ; Script Name: moka_core.il
-; Description: Moka skill v1.3.6 (routing helpers, stackup, impedance and analysis tools)
+; Description: Moka skill v1.3.7 (routing helpers, stackup, impedance and analysis tools)
 ; Modifications: Version 1.0 - Add Anti Etch layer visibility settings
 ; ==============================================================================
 
 defvar(moka_install_dir axlGetVariable("MOKA_INSTALL_DIR") || "D:/Moka_Skill")
-defvar(moka_core_version "1.3.6")
-moka_core_version = if(boundp('MOKA_SKILL_VERSION) && stringp(MOKA_SKILL_VERSION) then MOKA_SKILL_VERSION else "1.3.6")
+defvar(moka_core_version "1.3.7")
+moka_core_version = if(boundp('MOKA_SKILL_VERSION) && stringp(MOKA_SKILL_VERSION) then MOKA_SKILL_VERSION else "1.3.7")
 
 defun( moka_sync_install_dir ()
     let((configured)

@@ -3,8 +3,8 @@
 ; Deletes only files ending in .log or ,<number> under the active project directory.
 ; ============================================================================
 
-defvar(allegro_cleanup_version "1.3.6")
-allegro_cleanup_version = if(boundp('MOKA_SKILL_VERSION) && stringp(MOKA_SKILL_VERSION) then MOKA_SKILL_VERSION else "1.3.6")
+defvar(allegro_cleanup_version "1.3.7")
+allegro_cleanup_version = if(boundp('MOKA_SKILL_VERSION) && stringp(MOKA_SKILL_VERSION) then MOKA_SKILL_VERSION else "1.3.7")
 defvar(allegro_cleanup_excluded_dirs list(".git" ".svn" ".hg" "node_modules" "gerber" "output_files" "ibom"))
 defvar(allegro_cleanup_max_depth 8)
 

@@ -1,0 +1,103 @@
+name: Build and Release Windows Installer
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (leave empty to use AppDisplayVersion from MokaSkillSetup.iss)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Ensure Inno Setup 7 is installed
+        shell: pwsh
+        run: |
+          $iscc7 = @(
+            (Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 7\ISCC.exe'),
+            (Join-Path $env:ProgramFiles 'Inno Setup 7\ISCC.exe'),
+            (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 7\ISCC.exe')
+          ) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
+
+          if (-not $iscc7) {
+            Write-Host 'Installing Inno Setup 7 via winget...'
+            winget install --id JRSoftware.InnoSetup.7 -e --silent --accept-package-agreements --accept-source-agreements
+          }
+
+          $iscc7 = @(
+            (Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 7\ISCC.exe'),
+            (Join-Path $env:ProgramFiles 'Inno Setup 7\ISCC.exe'),
+            (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 7\ISCC.exe')
+          ) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
+
+          if (-not $iscc7) {
+            Write-Host 'Fallback: downloading official Inno Setup installer...'
+            $setupExe = Join-Path $env:TEMP 'innosetup-install.exe'
+            Invoke-WebRequest -Uri 'https://jrsoftware.org/download.php/is.exe' -OutFile $setupExe
+            Start-Process -FilePath $setupExe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER' -Wait
+          }
+
+      - name: Build installer and run self-tests
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -File .\installer\Build-Installer.ps1
+
+      - name: Resolve version and release notes
+        id: meta
+        shell: pwsh
+        run: |
+          $iss = Get-Content -LiteralPath 'installer\MokaSkillSetup.iss' -Raw
+          $ver = [regex]::Match($iss, '(?m)^#define AppVersion "([^"]+)"').Groups[1].Value
+          $displayVer = "v$ver"
+          $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } elseif ('${{ inputs.tag }}' -ne '') { '${{ inputs.tag }}' } else { $displayVer }
+
+          $installer = "dist/MokaSkill_Setup_${displayVer}.exe"
+          if (-not (Test-Path -LiteralPath $installer)) {
+            throw "Installer not found: $installer"
+          }
+          $hash = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+
+          $changelog = Get-Content -LiteralPath 'CHANGELOG.md' -Raw
+          $pattern = "(?ms)^##\s+$([regex]::Escape($displayVer))[^\r\n]*\r?\n(.*?)(?=^##\s+|\z)"
+          $m = [regex]::Match($changelog, $pattern)
+          $notes = if ($m.Success) { $m.Groups[1].Value.Trim() } else { "Release $displayVer" }
+          $body = "$notes`n`n---`n**SHA256** (`MokaSkill_Setup_${displayVer}.exe`): ``$hash``"
+          Set-Content -LiteralPath 'release-notes.md' -Value $body -Encoding UTF8
+
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "display_ver=$displayVer" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "installer=$installer" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MokaSkill-Setup-${{ steps.meta.outputs.display_ver }}
+          path: ${{ steps.meta.outputs.installer }}
+
+      - name: Create or update GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = '${{ steps.meta.outputs.tag }}'
+          $title = 'MokaSkill ${{ steps.meta.outputs.display_ver }}'
+          $asset = '${{ steps.meta.outputs.installer }}'
+
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release edit $tag --title $title --notes-file release-notes.md
+            gh release upload $tag $asset --clobber
+          } else {
+            gh release create $tag $asset --title $title --notes-file release-notes.md
+          }

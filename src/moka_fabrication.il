@@ -1,5 +1,5 @@
 ; Moka Skill fabrication instructions. Native Allegro text and grid lines.
-defvar(_mfab_version "1.3.6")
+defvar(_mfab_version "1.3.7")
 defvar(_mfab_layer "BOARD GEOMETRY/DIMENSION")
 defvar(_mfab_helper nil)
 

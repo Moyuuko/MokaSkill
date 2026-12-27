@@ -1,6 +1,6 @@
 ; Convert only numeric paths. No text data is evaluated as SKILL.
 defvar(_mcn_helper nil)
-defvar(_mcn_version "1.3.6")
+defvar(_mcn_version "1.3.7")
 defun(mcn_read (port factor)
     let((line words layer w h parts ring tag)
         while(gets(line port)

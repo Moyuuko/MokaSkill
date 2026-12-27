@@ -1,5 +1,5 @@
-defvar(MOKA_SKILL_VERSION "1.3.6")
-MOKA_SKILL_VERSION = "1.3.6"
+defvar(MOKA_SKILL_VERSION "1.3.7")
+MOKA_SKILL_VERSION = "1.3.7"
 
 let((moka_dir menu_lang)
     ; 获取当前插件安装目录
