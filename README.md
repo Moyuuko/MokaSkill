@@ -10,6 +10,9 @@ MokaSkill 是 Allegro的 SKILL 工具。
 
 ## 功能总览
 
+- [制板说明](docs/fabrication.md) 支持编辑 PP、CORE，按需放置加工要求、叠层表和阻抗表并导出 Excel。
+- [PCB 标识 → 中文字符](docs/fabrication.md#中文字符) 支持原生面板预览、旋转、镜像和带字孔的 Shape 放置。
+
 | 功能 | 命令 | 说明 | 快捷键 |
 | --- | --- | --- | --- |
 | 层设置与显示 | `mokaskill` | 单层/多层显示、层切换、Place Bound 与 Anti Etch 显示设置 | `F12` |

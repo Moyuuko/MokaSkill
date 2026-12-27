@@ -44,6 +44,12 @@ defun( moka_menu_items_zh ()
         ("&\322\273\274\374\270\262\315\255" "moka_quick_copper")
         ("&\316\273\272\305\271\244\276\337\056\056\056" "moka_refdes")
         ("&\265\376\262\343\040\057\040\327\350\277\271\056\056\056" "moka_stackup_impedance")
+        (popup "\326\306\260\345\313\265\303\367")
+            ("\315\352\325\373\326\306\260\345\313\265\303\367..." "moka_fabrication")
+            ("\274\323\271\244\322\252\307\363..." "moka_fab_notes")
+            ("\265\376\262\343\261\355..." "moka_stackup_table")
+            ("\327\350\277\271\261\355..." "moka_impedance_table")
+        (end)
         ("\275\273\273\245\312\275BOM" "moka_ibom_config")
         ("\307\345\300\355\271\244\263\314\310\325\326\276\056\056\056" "moka_clean_logs")
         (separator)
@@ -73,6 +79,12 @@ defun( moka_menu_items_en ()
         ("&Quick Copper" "moka_quick_copper")
         ("RefDes T&ools..." "moka_refdes")
         ("Stackup / &Impedance..." "moka_stackup_impedance")
+        (popup "Fabrication Instructions")
+            ("Complete Instructions..." "moka_fabrication")
+            ("Fabrication Notes..." "moka_fab_notes")
+            ("Layer Stackup..." "moka_stackup_table")
+            ("Impedance Table..." "moka_impedance_table")
+        (end)
         ("Interactive &BOM..." "moka_ibom_config")
         ("Clean Project &Logs..." "moka_clean_logs")
         (separator)
@@ -109,6 +121,8 @@ foreach(mod_file '(
     "dp_antipad.il"
     "moka_copper_corner.il"
     "stackup_impedance.il"
+    "moka_fabrication.il"
+    "moka_cn_text.il"
     "moka_interactive_bom.il"
     "allegro_cleanup.il"
 )
